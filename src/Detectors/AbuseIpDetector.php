@@ -43,7 +43,7 @@ class AbuseIpDetector implements Detector, SourceUpdatable
     public function register(Application $app, array $options): void
     {
         $this->methods = HttpMethod::fromOptions($options);
-        // Protected state kept for subclasses written against 1.x.
+        // Read-only mirrors of AbuseIpList for 1.x subclasses: changing them has no effect.
         $this->sourceUrl = $this->abuseIpList->sourceUrl;
         $this->blacklistIps = $this->abuseIpList->blacklist;
         $this->whitelistIps = $this->abuseIpList->whitelist;

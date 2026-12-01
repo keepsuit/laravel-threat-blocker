@@ -64,14 +64,15 @@ class AiSpamClassifier
      */
     public function classify(array $fields, ?string $instructions = null): SpamVerdict
     {
+        if (! class_exists(Classification::class)) {
+            throw new LogicException('laravel/ai is required to classify spam.');
+        }
+
         $state = $this->state($fields);
 
         if ($state === []) {
-            return new SpamVerdict(0.0, 0.0, $this->threshold);
-        }
-
-        if (! class_exists(Classification::class)) {
-            throw new LogicException('laravel/ai is required to classify spam.');
+            // Infinite threshold: nothing was classified, so even a zero threshold must not flag it.
+            return new SpamVerdict(0.0, 0.0, INF);
         }
 
         $answer = Classification::of($state)

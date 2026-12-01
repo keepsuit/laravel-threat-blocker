@@ -66,6 +66,12 @@ test('does not call the provider when nothing is left to classify', function () 
     Classification::assertNothingClassified();
 });
 
+test('never flags an empty submission, even with a zero threshold', function () {
+    fakeSpamProbabilities(0.9, 0.0);
+
+    expect((new AiSpamClassifier(threshold: 0.0))->classify([])->isThreat())->toBeFalse();
+});
+
 test('appends the instructions given for one call', function () {
     fakeSpamProbabilities(0.0, 0.0);
 

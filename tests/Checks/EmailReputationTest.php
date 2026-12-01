@@ -56,6 +56,20 @@ test('does not check mx when disabled in the config', function () {
     expect(app(EmailReputation::class)->check('user@no-mail.example'))->toBeNull();
 });
 
+test('resolves from the package config even when the detector is disabled', function () {
+    config()->set('threat-blocker.detectors', [
+        EmailReputationDetector::class => [
+            'enabled' => false,
+            'source' => 'https://example.test/disposable-domains.txt',
+            'check_mx' => false,
+            'blacklist' => ['Other.Example.'],
+        ],
+    ]);
+
+    expect(app(EmailReputation::class)->check('user@other.example'))->toBe(EmailRejection::Blacklisted)
+        ->and(app(EmailReputation::class)->check('user@no-mail.example'))->toBeNull();
+});
+
 test('updates its source', function () {
     Http::fake(['https://example.test/other.txt' => Http::response("fresh.example\n")]);
     config()->set('threat-blocker.detectors.'.EmailReputationDetector::class.'.source', 'https://example.test/other.txt');

@@ -34,9 +34,9 @@ class AbuseIpList implements SourceUpdatable
     {
         return new self(
             $remoteListCache,
-            $options['source'] ?? AbuseIpSource::Days60->url(),
-            $options['blacklist'] ?? [],
-            $options['whitelist'] ?? ['127.0.0.1'],
+            is_string($options['source'] ?? null) ? $options['source'] : AbuseIpSource::Days60->url(),
+            is_array($options['blacklist'] ?? null) ? array_values(array_filter($options['blacklist'], is_string(...))) : [],
+            is_array($options['whitelist'] ?? null) ? array_values(array_filter($options['whitelist'], is_string(...))) : ['127.0.0.1'],
         );
     }
 

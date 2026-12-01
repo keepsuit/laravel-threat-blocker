@@ -1,9 +1,11 @@
 <?php
 
 use Illuminate\Support\Facades\Validator;
+use Keepsuit\ThreatBlocker\Checks\EmailReputation;
 use Keepsuit\ThreatBlocker\Contracts\DnsResolver;
 use Keepsuit\ThreatBlocker\Detectors\EmailReputationDetector;
 use Keepsuit\ThreatBlocker\Rules\ReputableEmail;
+use Keepsuit\ThreatBlocker\ThreatBlocker;
 
 beforeEach(function () {
     config()->set('threat-blocker.detectors', [
@@ -50,6 +52,12 @@ test('translates the message', function () {
 
     expect(reputableEmailErrors('user@disposable.example'))
         ->toBe(['Il campo email non può essere un indirizzo email temporaneo.']);
+});
+
+test('shares the email reputation instance with the detector', function () {
+    $detector = app(ThreatBlocker::class)->getDetector(EmailReputationDetector::class);
+
+    expect(invade($detector)->emailReputation)->toBe(app(EmailReputation::class));
 });
 
 test('every locale defines the same keys', function () {

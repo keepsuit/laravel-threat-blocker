@@ -100,7 +100,7 @@ class ThreatBlockerServiceProvider extends PackageServiceProvider
     }
 
     /**
-     * A detector's config options, also used by the checks it wraps. Empty when the entry is not an array.
+     * A detector's config options, also used by the checks it wraps.
      */
     protected static function detectorOptions(string $detector): array
     {
