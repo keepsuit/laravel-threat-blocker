@@ -3,12 +3,19 @@
 namespace Keepsuit\ThreatBlocker;
 
 use Illuminate\Foundation\Application;
+use Keepsuit\ThreatBlocker\Checks\AbuseIpList;
+use Keepsuit\ThreatBlocker\Checks\AiSpamClassifier;
+use Keepsuit\ThreatBlocker\Checks\EmailReputation;
 use Keepsuit\ThreatBlocker\Commands\UpdateSourcesCommand;
 use Keepsuit\ThreatBlocker\Contracts\Detector;
 use Keepsuit\ThreatBlocker\Contracts\DnsResolver;
 use Keepsuit\ThreatBlocker\Contracts\StorageDriver;
 use Keepsuit\ThreatBlocker\Contracts\ThreatResponder;
+use Keepsuit\ThreatBlocker\Detectors\AbuseIpDetector;
+use Keepsuit\ThreatBlocker\Detectors\AiSpamDetector;
+use Keepsuit\ThreatBlocker\Detectors\EmailReputationDetector;
 use Keepsuit\ThreatBlocker\Support\NativeDnsResolver;
+use Keepsuit\ThreatBlocker\Support\RemoteListCache;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
 
@@ -19,6 +26,7 @@ class ThreatBlockerServiceProvider extends PackageServiceProvider
         $package
             ->name('laravel-threat-blocker')
             ->hasConfigFile()
+            ->hasTranslations()
             ->hasCommands(
                 UpdateSourcesCommand::class,
             );
@@ -42,6 +50,22 @@ class ThreatBlockerServiceProvider extends PackageServiceProvider
                 default => throw new \InvalidArgumentException('Invalid storage driver specified for Threat Blocker: '.$driver),
             };
         });
+
+        $this->app->scoped(AbuseIpList::class, fn (Application $app) => AbuseIpList::fromOptions(
+            $app->make(RemoteListCache::class),
+            self::detectorOptions(AbuseIpDetector::class),
+        ));
+
+        $this->app->scoped(EmailReputation::class, fn (Application $app) => EmailReputation::fromOptions(
+            $app->make(RemoteListCache::class),
+            $app->make(StorageDriver::class),
+            $app->make(DnsResolver::class),
+            self::detectorOptions(EmailReputationDetector::class),
+        ));
+
+        $this->app->bind(AiSpamClassifier::class, fn () => AiSpamClassifier::fromOptions(
+            self::detectorOptions(AiSpamDetector::class),
+        ));
 
         $this->app->scoped(ThreatBlocker::class, function (Application $app) {
             $threatBlocker = new ThreatBlocker(
@@ -73,5 +97,15 @@ class ThreatBlockerServiceProvider extends PackageServiceProvider
 
             return $threatBlocker;
         });
+    }
+
+    /**
+     * A detector's config options, also used by the checks it wraps.
+     */
+    protected static function detectorOptions(string $detector): array
+    {
+        $options = config('threat-blocker.detectors.'.$detector);
+
+        return is_array($options) ? $options : [];
     }
 }

@@ -1,5 +1,21 @@
 # Upgrade guide
 
+## Upgrading from 1.1.x to 1.2.0
+
+No changes are needed for applications that configure the detectors in `config/threat-blocker.php`.
+Code that extends or builds the detectors directly is affected:
+
+- `AbuseIpDetector` and `EmailReputationDetector` now receive `Keepsuit\ThreatBlocker\Checks\AbuseIpList` and
+  `Keepsuit\ThreatBlocker\Checks\EmailReputation` in the constructor. Resolve them from the container instead of
+  calling `new` with the previous arguments.
+- Both checks read the options of the built-in detector entry (`AbuseIpDetector::class`, `EmailReputationDetector::class`).
+  A subclass registered under its own config key no longer gets its own `source`, `blacklist` or `whitelist`: bind the
+  check in a service provider with `AbuseIpList::fromOptions()` or `EmailReputation::fromOptions()` instead.
+- The protected helpers of `EmailReputationDetector` (`emailDomain()`, `acceptsMail()`, `getDisposableDomains()`, ...)
+  moved to `EmailReputation`. The protected list properties of `AbuseIpDetector` are still filled, but changing them has no effect.
+- `AiSpamDetector` no longer sends a field to the provider when any segment of its name matches the excluded patterns
+  (e.g. `api_tokens.0`), and ZDR routing also applies to providers using the `openrouter` driver under another name.
+
 ## Upgrading from 0.2.x to 1.0.0
 
 ### Cached lists
