@@ -3,7 +3,6 @@
 namespace Keepsuit\ThreatBlocker\Checks;
 
 use Illuminate\Support\Arr;
-use Illuminate\Support\Str;
 use Keepsuit\ThreatBlocker\Support\InputFields;
 use Laravel\Ai\Classification;
 use Laravel\Ai\Classification\Choice;
@@ -86,7 +85,7 @@ class AiSpamClassifier
             ))
             ->timeout($this->timeout)
             // Only OpenRouter understands the provider routing field.
-            ->withProviderOptions(fn ($provider) => $this->zdr && $provider->name() === 'openrouter' ? ['provider' => ['zdr' => true]] : [])
+            ->withProviderOptions(fn ($provider) => $this->zdr && $provider->driver() === 'openrouter' ? ['provider' => ['zdr' => true]] : [])
             ->classify($this->provider, $this->model)
             ->answer('category');
 
@@ -114,7 +113,7 @@ class AiSpamClassifier
 
             $key = (string) $key;
 
-            if (! is_scalar($value) || InputFields::matches($excludedFields, Str::afterLast(strtolower($key), '.'))) {
+            if (! is_scalar($value) || $this->isExcluded($excludedFields, $key)) {
                 continue;
             }
 
@@ -129,5 +128,21 @@ class AiSpamClassifier
         }
 
         return $state;
+    }
+
+    /**
+     * Any segment counts, so `api_tokens.0` is excluded with its parent.
+     *
+     * @param  string[]  $excludedFields
+     */
+    protected function isExcluded(array $excludedFields, string $key): bool
+    {
+        foreach (explode('.', strtolower($key)) as $segment) {
+            if (InputFields::matches($excludedFields, $segment)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

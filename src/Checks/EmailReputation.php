@@ -66,13 +66,14 @@ class EmailReputation implements SourceUpdatable
     }
 
     /**
-     * Null when the email is reputable, invalid, or its DNS lookup failed.
+     * Null when the email is reputable, has no domain, or its DNS lookup failed. Syntax is left to the `email` rule,
+     * whose RFC mode accepts addresses that FILTER_VALIDATE_EMAIL rejects.
      */
     public function check(string $email): ?EmailRejection
     {
-        $domain = filter_var($email, FILTER_VALIDATE_EMAIL) !== false ? static::domainOf($email) : null;
+        $domain = static::domainOf($email);
 
-        if ($domain === null || in_array($domain, $this->whitelist, true)) {
+        if ($domain === null || $domain === '' || in_array($domain, $this->whitelist, true)) {
             return null;
         }
 

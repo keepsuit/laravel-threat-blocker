@@ -4,6 +4,7 @@ use Keepsuit\ThreatBlocker\Checks\AiSpamClassifier;
 use Keepsuit\ThreatBlocker\Detectors\AiSpamDetector;
 use Keepsuit\ThreatBlocker\Enums\SpamCategory;
 use Laravel\Ai\Classification;
+use Laravel\Ai\Exceptions\ProviderOverloadedException;
 use Laravel\Ai\Prompts\ClassificationPrompt;
 use Laravel\Ai\Responses\Data\ChoiceAnswer;
 
@@ -81,14 +82,38 @@ test('appends the instructions given for one call', function () {
         === AiSpamClassifier::DEFAULT_INSTRUCTIONS."\n\nMessages are written in Italian.");
 });
 
-test('passes a provider failover list to laravel/ai', function () {
-    fakeSpamProbabilities(0.0, 0.0);
+test('fails over to the next provider of the list', function () {
+    Classification::fake(fn (ClassificationPrompt $prompt) => $prompt->provider->name() === 'openrouter'
+        ? throw ProviderOverloadedException::forProvider('openrouter')
+        : ['category' => new ChoiceAnswer('spam', ['legitimate' => 0.1, 'spam' => 0.9, 'phishing' => 0.0])]);
 
-    (new AiSpamClassifier(provider: ['openrouter' => 'vendor/first-model', 'typesafe' => 'second-model']))
+    $verdict = (new AiSpamClassifier(provider: ['openrouter' => 'vendor/first-model', 'typesafe' => 'second-model']))
         ->classify(['message' => 'Hello']);
 
-    Classification::assertClassified(fn (ClassificationPrompt $prompt) => $prompt->provider->name() === 'openrouter'
-        && $prompt->model === 'vendor/first-model');
+    expect($verdict->category)->toBe(SpamCategory::Spam);
+    Classification::assertClassified(fn (ClassificationPrompt $prompt) => $prompt->provider->name() === 'typesafe'
+        && $prompt->model === 'second-model');
+});
+
+test('never sends sensitive fields, nested under a list either', function () {
+    fakeSpamProbabilities(0.0, 0.0);
+
+    (new AiSpamClassifier)->classify([
+        'api_tokens' => ['dummy-value'],
+        'passwords' => ['old' => 'secret'],
+        'message' => 'Hello',
+    ]);
+
+    Classification::assertClassified(fn (ClassificationPrompt $prompt) => $prompt->state === ['message' => 'Hello']);
+});
+
+test('requests zero data retention from an openrouter provider configured under another name', function () {
+    config()->set('ai.providers.private-router', ['driver' => 'openrouter', 'key' => 'test-key']);
+    fakeSpamProbabilities(0.0, 0.0);
+
+    (new AiSpamClassifier(provider: 'private-router', model: 'vendor/model', zdr: true))->classify(['message' => 'Hello']);
+
+    Classification::assertClassified(fn (ClassificationPrompt $prompt) => $prompt->providerOptions === ['provider' => ['zdr' => true]]);
 });
 
 test('throws when the classification fails', function () {

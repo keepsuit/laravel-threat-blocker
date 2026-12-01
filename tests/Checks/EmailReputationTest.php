@@ -37,6 +37,7 @@ test('rejects an email by reason', function (string $email, EmailRejection $reje
     expect(app(EmailReputation::class)->check($email))->toBe($rejection);
 })->with([
     'blacklisted' => ['user@Blocked.Example', EmailRejection::Blacklisted],
+    'blacklisted, accented local part accepted by the email rule' => ['josé@blocked.example', EmailRejection::Blacklisted],
     'disposable' => ['user@disposable.example', EmailRejection::Disposable],
     'no mx' => ['user@no-mail.example', EmailRejection::NoMx],
 ]);

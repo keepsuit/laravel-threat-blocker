@@ -392,7 +392,7 @@ $request->validate([
 ]);
 ```
 
-`check()` returns `null` for an invalid address (pair the rule with `email`) and when the DNS lookup fails.
+`check()` does not validate the address syntax (pair the rule with `email`): it returns `null` when there is no domain and when the DNS lookup fails.
 The rule messages are translated in English, Italian, Spanish, French and German; publish them with
 `php artisan vendor:publish --tag=threat-blocker-translations` to change them or add a language.
 
