@@ -2,6 +2,37 @@
 
 All notable changes to `laravel-threat-blocker` will be documented in this file.
 
+## 1.2.0 - 2026-12-01
+
+The checks behind `AbuseIpDetector`, `EmailReputationDetector` and `AiSpamDetector` are now available outside the middleware, for example in a queued job or a validation rule. Resolved from the container they read the options of their detector, even when it is disabled. See [Standalone usage](https://github.com/keepsuit/laravel-threat-blocker#standalone-usage).
+
+- `AbuseIpList::contains($ip)`: blacklist, whitelist and AbuseIPDB list.
+- `EmailReputation::check($email)`: returns `null` or an `EmailRejection` (`Blacklisted`, `Disposable`, `NoMx`). The new `ReputableEmail` validation rule uses it, with messages in English, Italian, Spanish, French and German.
+- `AiSpamClassifier::classify($fields, $instructions)`: returns a `SpamVerdict` (category, spam and phishing probabilities, score, the laravel/ai response with the provider, model and usage). It accepts its own provider, model or `provider => model` failover list, timeout, threshold and ZDR, and throws on failure instead of failing open.
+
+```php
+$request->validate([
+    'email' => ['required', 'email', new ReputableEmail],
+]);
+
+$verdict = (new AiSpamClassifier(provider: ['openrouter' => 'perplexity/pplx-decider-flash-v1.3:free', 'typesafe' => null]))
+    ->classify($submission->fields);
+
+```
+`AiSpamDetector` changes:
+
+- A field is never sent to the provider when any segment of its name contains `token`, `password` or `secret` (e.g. `api_tokens.0`, previously sent).
+- ZDR routing applies to every provider using the `openrouter` driver, also when configured under another name.
+
+No configuration changes. Code that extends `AbuseIpDetector` or `EmailReputationDetector`, or builds them with `new`, must be updated: see the [upgrade guide](https://github.com/keepsuit/laravel-threat-blocker/blob/main/UPGRADE.md#upgrading-from-11x-to-120).
+
+### What's Changed
+
+* chore(ai-spam): retest OpenRouter models and include the $0.10 price tier by @cappuc in https://github.com/keepsuit/laravel-threat-blocker/pull/27
+* feat: standalone AbuseIpList, EmailReputation and AiSpamClassifier checks by @cappuc in https://github.com/keepsuit/laravel-threat-blocker/pull/28
+
+**Full Changelog**: https://github.com/keepsuit/laravel-threat-blocker/compare/1.1.0...1.2.0
+
 ## 1.1.0 - 2026-11-23
 
 `AiSpamDetector` can now require zero data retention on OpenRouter: set `THREAT_BLOCKER_AI_SPAM_DETECTOR_ZDR=true` (default `false`) and requests are routed only to ZDR endpoints. A model without a ZDR endpoint returns an error and the request is allowed, so check the `ZDR` column of the [tested models table](https://github.com/keepsuit/laravel-threat-blocker#aispamdetector) before enabling it.
@@ -10,6 +41,7 @@ No breaking changes. If the config file is published, add the new key to the `Ai
 
 ```php
 'zdr' => env('THREAT_BLOCKER_AI_SPAM_DETECTOR_ZDR', false),
+
 
 ```
 ### What's Changed
