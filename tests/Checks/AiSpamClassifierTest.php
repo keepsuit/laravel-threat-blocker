@@ -6,7 +6,10 @@ use Keepsuit\ThreatBlocker\Enums\SpamCategory;
 use Laravel\Ai\Classification;
 use Laravel\Ai\Exceptions\ProviderOverloadedException;
 use Laravel\Ai\Prompts\ClassificationPrompt;
+use Laravel\Ai\Responses\ClassificationResponse;
 use Laravel\Ai\Responses\Data\ChoiceAnswer;
+use Laravel\Ai\Responses\Data\Meta;
+use Laravel\Ai\Responses\Data\TextUsage;
 
 function fakeSpamProbabilities(float $spam, float $phishing): void
 {
@@ -63,7 +66,8 @@ test('does not call the provider when nothing is left to classify', function () 
     $verdict = (new AiSpamClassifier)->classify(['_token' => 'csrf', 'message' => '  ']);
 
     expect($verdict->category)->toBe(SpamCategory::Legitimate)
-        ->and($verdict->score)->toBe(0.0);
+        ->and($verdict->score)->toBe(0.0)
+        ->and($verdict->response)->toBeNull();
     Classification::assertNothingClassified();
 });
 
@@ -82,15 +86,23 @@ test('appends the instructions given for one call', function () {
         === AiSpamClassifier::DEFAULT_INSTRUCTIONS."\n\nMessages are written in Italian.");
 });
 
-test('fails over to the next provider of the list', function () {
+test('fails over to the next provider and reports the response that answered', function () {
     Classification::fake(fn (ClassificationPrompt $prompt) => $prompt->provider->name() === 'openrouter'
         ? throw ProviderOverloadedException::forProvider('openrouter')
-        : ['category' => new ChoiceAnswer('spam', ['legitimate' => 0.1, 'spam' => 0.9, 'phishing' => 0.0])]);
+        : new ClassificationResponse(
+            ['category' => new ChoiceAnswer('spam', ['legitimate' => 0.1, 'spam' => 0.9, 'phishing' => 0.0])],
+            new TextUsage(inputTokens: 120, outputTokens: 1),
+            new Meta('typesafe', 'second-model'),
+        ));
 
     $verdict = (new AiSpamClassifier(provider: ['openrouter' => 'vendor/first-model', 'typesafe' => 'second-model']))
         ->classify(['message' => 'Hello']);
 
-    expect($verdict->category)->toBe(SpamCategory::Spam);
+    expect($verdict->category)->toBe(SpamCategory::Spam)
+        ->and($verdict->response?->meta->provider)->toBe('typesafe')
+        ->and($verdict->response?->meta->model)->toBe('second-model')
+        ->and($verdict->response?->usage->inputTokens)->toBe(120)
+        ->and($verdict->response?->usage->outputTokens)->toBe(1);
     Classification::assertClassified(fn (ClassificationPrompt $prompt) => $prompt->provider->name() === 'typesafe'
         && $prompt->model === 'second-model');
 });

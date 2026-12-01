@@ -74,7 +74,7 @@ class AiSpamClassifier
             return new SpamVerdict(0.0, 0.0, INF);
         }
 
-        $answer = Classification::of($state)
+        $response = Classification::of($state)
             ->question('category', new Choice(
                 $instructions === null ? self::DEFAULT_INSTRUCTIONS : self::DEFAULT_INSTRUCTIONS."\n\n".$instructions,
                 [
@@ -86,14 +86,15 @@ class AiSpamClassifier
             ->timeout($this->timeout)
             // Only OpenRouter understands the provider routing field.
             ->withProviderOptions(fn ($provider) => $this->zdr && $provider->driver() === 'openrouter' ? ['provider' => ['zdr' => true]] : [])
-            ->classify($this->provider, $this->model)
-            ->answer('category');
+            ->classify($this->provider, $this->model);
+
+        $answer = $response->answer('category');
 
         if (! $answer instanceof ChoiceAnswer) {
             throw new UnexpectedValueException('Unexpected classification answer type.');
         }
 
-        return new SpamVerdict($answer->probabilityOf('spam'), $answer->probabilityOf('phishing'), $this->threshold);
+        return new SpamVerdict($answer->probabilityOf('spam'), $answer->probabilityOf('phishing'), $this->threshold, $response);
     }
 
     /**

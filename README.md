@@ -399,7 +399,9 @@ The rule messages are translated in English, Italian, Spanish, French and German
 ### AiSpamClassifier
 
 `classify()` returns a `SpamVerdict` with the `category` (`SpamCategory::Legitimate`, `Spam` or `Phishing`), the `spam`
-and `phishing` probabilities, the combined `score` and `isThreat()`. It applies the same field exclusions and
+and `phishing` probabilities, the combined `score`, `isThreat()` and the laravel/ai `response`: `response->meta` holds the
+provider and model that answered (after a failover too) and `response->usage` the tokens used. `response` is `null` when
+no field was left to classify and no call was made. It applies the same field exclusions and
 `max_length` as the detector, but it is not fail-open: a missing `laravel/ai` or a provider error throws, so a queued
 job can retry. Build it with your own options to use a different provider, or a `provider => model` failover list:
 

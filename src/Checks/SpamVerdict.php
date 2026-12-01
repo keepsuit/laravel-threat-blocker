@@ -3,6 +3,7 @@
 namespace Keepsuit\ThreatBlocker\Checks;
 
 use Keepsuit\ThreatBlocker\Enums\SpamCategory;
+use Laravel\Ai\Responses\ClassificationResponse;
 
 final readonly class SpamVerdict
 {
@@ -17,6 +18,10 @@ final readonly class SpamVerdict
         public float $spam,
         public float $phishing,
         float $threshold,
+        /**
+         * The laravel/ai response, with the provider and model that answered and the usage. Null when nothing was classified.
+         */
+        public ?ClassificationResponse $response = null,
     ) {
         $this->score = $spam + $phishing;
         $this->category = match (true) {
