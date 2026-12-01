@@ -252,6 +252,7 @@ Blocks requests coming from the IPs of the [AbuseIPDB](https://www.abuseipdb.com
 - The list contains IPv4 addresses only: an IPv6 address is blocked just when it is in `blacklist`.
 
 It does not read the request body, so it can run on any method: set `'methods' => ['*']` to check them all.
+The same check is available as [`AbuseIpList`](#abuseiplist).
 
 ### EmailReputationDetector
 
@@ -266,6 +267,8 @@ custom URL serving one domain per line.
 - `blacklist` domains are always blocked, `whitelist` domains are never blocked.
 - `check_mx` blocks domains that do not accept mail: no MX record and no A/AAAA fallback, or a null MX. The DNS result
   is cached for `mx_cache_ttl` seconds; when the lookup fails the request is allowed and nothing is cached.
+
+The same check is available as [`EmailReputation`](#emailreputation-and-the-reputableemail-rule), also as a validation rule.
 
 ### BotSignatureDetector
 
@@ -305,6 +308,7 @@ so restrict it with `only` and keep it last in the detectors list.
 - A request is blocked when the spam + phishing probability reaches `threshold`. Providers that
   return no probabilities never block.
 - On any provider error or timeout the request is allowed and a warning is logged (fail-open).
+- The classification is available outside the middleware as [`AiSpamClassifier`](#aispamclassifier).
 - `context` maps URI patterns to extra instructions, appended to the default ones:
 
 ```php
@@ -358,6 +362,76 @@ Models tested on OpenRouter, ordered by lowest provider price as of 2026-11-23 (
 The live tests cover legitimate, spam and phishing submissions in Italian and English;
 validate the selected model with your own form data before production use.
 ZDR marks models with a zero data retention endpoint on OpenRouter, required when `zdr` is enabled.
+
+## Standalone usage
+
+The checks behind `AbuseIpDetector`, `EmailReputationDetector` and `AiSpamDetector` are also available outside the
+middleware, for example in a queued job or a validation rule. Resolved from the container, each one reads the options of
+its detector in `config/threat-blocker.php`, even when that detector is disabled. Only the lists of enabled detectors
+are refreshed by `php artisan threat-blocker:update`; the others are fetched on first use and refreshed in the background.
+
+### AbuseIpList
+
+```php
+use Keepsuit\ThreatBlocker\Checks\AbuseIpList;
+
+app(AbuseIpList::class)->contains($ip); // blacklist and AbuseIPDB list, whitelisted IPs excluded
+```
+
+### EmailReputation and the ReputableEmail rule
+
+```php
+use Keepsuit\ThreatBlocker\Checks\EmailReputation;
+use Keepsuit\ThreatBlocker\Enums\EmailRejection;
+use Keepsuit\ThreatBlocker\Rules\ReputableEmail;
+
+$rejection = app(EmailReputation::class)->check('user@example.com'); // null or EmailRejection::Blacklisted|Disposable|NoMx
+
+$request->validate([
+    'email' => ['required', 'email', new ReputableEmail],
+]);
+```
+
+`check()` returns `null` for an invalid address (pair the rule with `email`) and when the DNS lookup fails.
+The rule messages are translated in English, Italian, Spanish, French and German; publish them with
+`php artisan vendor:publish --tag=threat-blocker-translations` to change them or add a language.
+
+### AiSpamClassifier
+
+`classify()` returns a `SpamVerdict` with the `category` (`SpamCategory::Legitimate`, `Spam` or `Phishing`), the `spam`
+and `phishing` probabilities, the combined `score` and `isThreat()`. It applies the same field exclusions and
+`max_length` as the detector, but it is not fail-open: a missing `laravel/ai` or a provider error throws, so a queued
+job can retry. Build it with your own options to use a different provider, or a `provider => model` failover list:
+
+```php
+use Keepsuit\ThreatBlocker\Checks\AiSpamClassifier;
+
+class ClassifySubmission implements ShouldQueue
+{
+    use Queueable;
+
+    public function __construct(public FormSubmission $submission) {}
+
+    public function handle(): void
+    {
+        $classifier = new AiSpamClassifier(
+            provider: ['openrouter' => 'perplexity/pplx-decider-flash-v1.3:free', 'typesafe' => null],
+            timeout: 15,
+            threshold: 0.8,
+        );
+
+        $verdict = $classifier->classify(
+            $this->submission->fields,
+            'This form receives quote requests for industrial machinery.',
+        );
+
+        $this->submission->update(['spam' => $verdict->isThreat(), 'spam_score' => $verdict->score]);
+    }
+}
+```
+
+The second argument of `classify()` is appended to the default instructions, like the detector `context`.
+`app(AiSpamClassifier::class)` uses the `AiSpamDetector` options instead.
 
 ## Events and logging
 

@@ -18,6 +18,7 @@
 /psalm.xml.dist     export-ignore
 /testbench.yaml     export-ignore
 /UPGRADE.md         export-ignore
+/GLOSSARY.md        export-ignore
 /phpstan.neon       export-ignore
 /phpstan.neon.dist  export-ignore
 /phpstan-baseline.neon  export-ignore
