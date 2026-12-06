@@ -467,6 +467,29 @@ were blocked. A custom detector that inspects only some requests can implement
 `Keepsuit\ThreatBlocker\Contracts\AppliesToRequest`: the middleware then skips it, and does not count the request for it,
 when `applies()` returns `false`. A detector without the interface applies to every request.
 
+## Spyglass
+
+When [Spyglass](https://github.com/keepsuit/laravel-spyglass) is installed, the package adds a `threats` module to its
+dashboard: blocked and checked requests with the block rate per detector, the reasons, the top IPs and routes and the
+latest blocks, a metric on the overview and a section in `spyglass:status`. It uses the Spyglass tables, so there is
+nothing to migrate.
+
+The module is configured in its entry of `spyglass.modules`:
+
+```php
+// config/spyglass.php
+'modules' => [
+    \Keepsuit\ThreatBlocker\Spyglass\ThreatsModule::class => [
+        'enabled' => true,
+        'retention' => ['entries' => 7],
+        // Store the client network (/24 for IPv4, /48 for IPv6) instead of the full IP.
+        'truncate_ip' => false,
+    ],
+],
+```
+
+The Spyglass custom module API is experimental, so each threat blocker release supports one Spyglass minor version.
+
 ## Testing
 
 ```bash
