@@ -13,6 +13,7 @@ use Illuminate\Support\Str;
 use Keepsuit\Spyglass\Dashboard\Widget;
 use Keepsuit\Spyglass\Facades\Spyglass;
 use Keepsuit\Spyglass\Modules\Module;
+use Keepsuit\Spyglass\Status\Summary;
 use Keepsuit\ThreatBlocker\Contracts\Detector;
 use Keepsuit\ThreatBlocker\Contracts\ThreatResponder;
 use Keepsuit\ThreatBlocker\Events\ThreatCheckingEvent;
@@ -164,20 +165,20 @@ class ThreatsModule extends Module
         ]];
     }
 
-    public function status(CarbonInterface $since): ?array
+    public function status(CarbonInterface $since): ?Summary
     {
         $count = self::entries()->where('recorded_at', '>=', self::utc($since))->count();
-        $reasons = self::reasons($since, 6);
+        $reasons = self::reasons($since, Summary::LISTED + 1);
 
-        return [
-            'summary' => "{$count} blocked requests",
-            'count' => $count,
-            'has_more' => count($reasons) > 5,
-            'items' => array_map(fn (array $reason) => [
+        return new Summary(
+            "{$count} blocked requests",
+            $count,
+            hasMore: count($reasons) > Summary::LISTED,
+            items: array_map(fn (array $reason) => [
                 ...$reason,
                 'last_blocked_at' => Date::parse($reason['last_blocked_at'], 'UTC')->toIso8601ZuluString(),
-            ], array_slice($reasons, 0, 5)),
-        ];
+            ], $reasons),
+        );
     }
 
     public function prunable(): array
