@@ -5,12 +5,13 @@ namespace Keepsuit\ThreatBlocker\Detectors;
 use Illuminate\Foundation\Application;
 use Illuminate\Http\Request;
 use Keepsuit\ThreatBlocker\Checks\AbuseIpList;
+use Keepsuit\ThreatBlocker\Contracts\AppliesToRequest;
 use Keepsuit\ThreatBlocker\Contracts\Detector;
 use Keepsuit\ThreatBlocker\Contracts\SourceUpdatable;
 use Keepsuit\ThreatBlocker\Enums\HttpMethod;
 use Keepsuit\ThreatBlocker\Exceptions\ThreatDetectedException;
 
-class AbuseIpDetector implements Detector, SourceUpdatable
+class AbuseIpDetector implements AppliesToRequest, Detector, SourceUpdatable
 {
     public const string LIST_CACHE_KEY = AbuseIpList::LIST_CACHE_KEY;
 
@@ -65,11 +66,16 @@ class AbuseIpDetector implements Detector, SourceUpdatable
     /**
      * {@inheritDoc}
      */
+    public function applies(Request $request): bool
+    {
+        return $request->ip() !== null && HttpMethod::matches($this->methods, $request);
+    }
+
     public function check(Request $request): void
     {
         $ip = $request->ip();
 
-        if ($ip === null || ! HttpMethod::matches($this->methods, $request) || ! $this->abuseIpList->contains($ip)) {
+        if ($ip === null || ! $this->applies($request) || ! $this->abuseIpList->contains($ip)) {
             return;
         }
 

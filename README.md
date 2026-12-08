@@ -461,6 +461,12 @@ Event::listen(function (ThreatDetectedEvent $event) {
 });
 ```
 
+A request that at least one detector inspects (matching method, required input) dispatches `ThreatCheckingEvent` first,
+with the `request` and the ids of those `detectors`. Together with `ThreatDetectedEvent` it tells how many checked requests
+were blocked. A custom detector that inspects only some requests can implement
+`Keepsuit\ThreatBlocker\Contracts\AppliesToRequest`: the middleware then skips it, and does not count the request for it,
+when `applies()` returns `false`. A detector without the interface applies to every request.
+
 ## Testing
 
 ```bash
