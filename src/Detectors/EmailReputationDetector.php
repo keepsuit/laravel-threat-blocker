@@ -6,6 +6,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Keepsuit\ThreatBlocker\Checks\EmailReputation;
+use Keepsuit\ThreatBlocker\Contracts\AppliesToRequest;
 use Keepsuit\ThreatBlocker\Contracts\Detector;
 use Keepsuit\ThreatBlocker\Contracts\SourceUpdatable;
 use Keepsuit\ThreatBlocker\Enums\EmailRejection;
@@ -13,7 +14,7 @@ use Keepsuit\ThreatBlocker\Enums\HttpMethod;
 use Keepsuit\ThreatBlocker\Exceptions\ThreatDetectedException;
 use Keepsuit\ThreatBlocker\Support\InputFields;
 
-class EmailReputationDetector implements Detector, SourceUpdatable
+class EmailReputationDetector implements AppliesToRequest, Detector, SourceUpdatable
 {
     public const string LIST_CACHE_KEY = EmailReputation::LIST_CACHE_KEY;
 
@@ -48,6 +49,11 @@ class EmailReputationDetector implements Detector, SourceUpdatable
     public function updateSource(): void
     {
         $this->emailReputation->updateSource();
+    }
+
+    public function applies(Request $request): bool
+    {
+        return HttpMethod::matches($this->methods, $request) && $this->emailCandidates($request) !== [];
     }
 
     public function check(Request $request): void

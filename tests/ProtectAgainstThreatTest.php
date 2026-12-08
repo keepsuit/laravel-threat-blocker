@@ -1,16 +1,22 @@
 <?php
 
+use Illuminate\Foundation\Application;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Keepsuit\ThreatBlocker\Contracts\Detector;
 use Keepsuit\ThreatBlocker\Contracts\DnsResolver;
 use Keepsuit\ThreatBlocker\Contracts\StorageDriver;
 use Keepsuit\ThreatBlocker\Detectors\AbuseIpDetector;
 use Keepsuit\ThreatBlocker\Detectors\BotSignatureDetector;
 use Keepsuit\ThreatBlocker\Detectors\EmailReputationDetector;
 use Keepsuit\ThreatBlocker\Detectors\FormHoneypotDetector;
+use Keepsuit\ThreatBlocker\Events\ThreatCheckingEvent;
 use Keepsuit\ThreatBlocker\Events\ThreatDetectedEvent;
+use Keepsuit\ThreatBlocker\Exceptions\ThreatDetectedException;
 use Keepsuit\ThreatBlocker\Middleware\ProtectAgainstThreats;
+use Keepsuit\ThreatBlocker\ThreatBlocker;
 use Spatie\Honeypot\EncryptedTime;
 use Spatie\TestTime\TestTime;
 
@@ -113,6 +119,48 @@ it('dispatches the event with the exception of the detector', function () {
         fn (ThreatDetectedEvent $event) => $event->exception->detectorId === 'abuse-ip'
             && $event->exception->getMessage() === '[abuse-ip] AbuseIP database match detected.'
     );
+});
+
+it('dispatches the checking event with the detectors that apply', function () {
+    Event::fake([ThreatCheckingEvent::class]);
+
+    post('/test', ['email' => 'someone@example.com']);
+    post('/test', ['name' => 'Someone']);
+
+    Event::assertDispatchedTimes(ThreatCheckingEvent::class, 2);
+    Event::assertDispatched(ThreatCheckingEvent::class, fn (ThreatCheckingEvent $event) => $event->detectors === ['abuse-ip', 'email-reputation', 'bot-signature', 'form-honeypot']);
+    Event::assertDispatched(ThreatCheckingEvent::class, fn (ThreatCheckingEvent $event) => $event->detectors === ['abuse-ip', 'bot-signature', 'form-honeypot']);
+});
+
+it('checks every request with a detector that does not implement AppliesToRequest', function () {
+    Event::fake([ThreatCheckingEvent::class]);
+
+    app(ThreatBlocker::class)->addDetector(new class implements Detector
+    {
+        public function id(): string
+        {
+            return 'custom';
+        }
+
+        public function register(Application $app, array $options): void {}
+
+        public function check(Request $request): void
+        {
+            throw new ThreatDetectedException($this->id(), 'Custom threat.');
+        }
+    });
+
+    get('/test')->assertDontSee('ok');
+
+    Event::assertDispatched(ThreatCheckingEvent::class, fn (ThreatCheckingEvent $event) => $event->detectors === ['custom']);
+});
+
+it('does not dispatch the checking event when no detector applies', function () {
+    Event::fake([ThreatCheckingEvent::class]);
+
+    get('/test')->assertSee('ok');
+
+    Event::assertNotDispatched(ThreatCheckingEvent::class);
 });
 
 it('allow request from whitelist', function () {

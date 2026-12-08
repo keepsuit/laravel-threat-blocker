@@ -5,11 +5,12 @@ namespace Keepsuit\ThreatBlocker\Detectors;
 use Illuminate\Foundation\Application;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Keepsuit\ThreatBlocker\Contracts\AppliesToRequest;
 use Keepsuit\ThreatBlocker\Contracts\Detector;
 use Keepsuit\ThreatBlocker\Enums\HttpMethod;
 use Keepsuit\ThreatBlocker\Exceptions\ThreatDetectedException;
 
-class BotSignatureDetector implements Detector
+class BotSignatureDetector implements AppliesToRequest, Detector
 {
     /**
      * @var string[]
@@ -82,9 +83,14 @@ class BotSignatureDetector implements Detector
         }
     }
 
+    public function applies(Request $request): bool
+    {
+        return HttpMethod::matches($this->methods, $request);
+    }
+
     public function check(Request $request): void
     {
-        if (! HttpMethod::matches($this->methods, $request)) {
+        if (! $this->applies($request)) {
             return;
         }
 

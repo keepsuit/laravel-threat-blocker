@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Log;
 use Keepsuit\ThreatBlocker\Checks\AiSpamClassifier;
+use Keepsuit\ThreatBlocker\Contracts\AppliesToRequest;
 use Keepsuit\ThreatBlocker\Contracts\Detector;
 use Keepsuit\ThreatBlocker\Enums\HttpMethod;
 use Keepsuit\ThreatBlocker\Exceptions\ThreatDetectedException;
@@ -14,7 +15,7 @@ use Keepsuit\ThreatBlocker\Support\InputFields;
 use Laravel\Ai\Classification;
 use Throwable;
 
-class AiSpamDetector implements Detector
+class AiSpamDetector implements AppliesToRequest, Detector
 {
     public const string DEFAULT_INSTRUCTIONS = AiSpamClassifier::DEFAULT_INSTRUCTIONS;
 
@@ -72,13 +73,16 @@ class AiSpamDetector implements Detector
         $this->classifier = AiSpamClassifier::fromOptions($options);
     }
 
+    public function applies(Request $request): bool
+    {
+        return HttpMethod::matches($this->methods, $request)
+            && $this->fields !== []
+            && ($this->only === [] || $this->matchingPattern($request, $this->only) !== null);
+    }
+
     public function check(Request $request): void
     {
-        if (! HttpMethod::matches($this->methods, $request) || $this->fields === []) {
-            return;
-        }
-
-        if ($this->only !== [] && $this->matchingPattern($request, $this->only) === null) {
+        if (! $this->applies($request)) {
             return;
         }
 
