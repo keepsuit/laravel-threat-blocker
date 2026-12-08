@@ -2,6 +2,27 @@
 
 All notable changes to `laravel-threat-blocker` will be documented in this file.
 
+## 1.3.0 - 2026-12-08
+
+The middleware now dispatches `ThreatCheckingEvent` before running the detectors, with the `request` and the ids of the detectors that inspect it. Together with `ThreatDetectedEvent` it gives the number of checked and blocked requests per detector, e.g. for a block rate.
+
+- New `Keepsuit\ThreatBlocker\Contracts\AppliesToRequest` contract: `applies(Request $request): bool`. The middleware skips a detector, and does not list it in the event, when `applies()` returns `false`. All built-in detectors implement it (HTTP method, plus the required input for `EmailReputationDetector` and `AiSpamDetector`).
+- A detector without the interface still runs on every request. The event is not dispatched when no detector applies.
+
+```php
+Event::listen(function (ThreatCheckingEvent $event) {
+    // $event->detectors: ['abuse-ip', 'bot-signature', 'form-honeypot', ...]
+});
+
+```
+No configuration changes and no breaking changes.
+
+### What's Changed
+
+* feat: ThreatCheckingEvent and AppliesToRequest for detectors by @cappuc in https://github.com/keepsuit/laravel-threat-blocker/pull/30
+
+**Full Changelog**: https://github.com/keepsuit/laravel-threat-blocker/compare/1.2.0...1.3.0
+
 ## 1.2.0 - 2026-12-01
 
 The checks behind `AbuseIpDetector`, `EmailReputationDetector` and `AiSpamDetector` are now available outside the middleware, for example in a queued job or a validation rule. Resolved from the container they read the options of their detector, even when it is disabled. See [Standalone usage](https://github.com/keepsuit/laravel-threat-blocker#standalone-usage).
@@ -17,6 +38,7 @@ $request->validate([
 
 $verdict = (new AiSpamClassifier(provider: ['openrouter' => 'perplexity/pplx-decider-flash-v1.3:free', 'typesafe' => null]))
     ->classify($submission->fields);
+
 
 ```
 `AiSpamDetector` changes:
@@ -41,6 +63,7 @@ No breaking changes. If the config file is published, add the new key to the `Ai
 
 ```php
 'zdr' => env('THREAT_BLOCKER_AI_SPAM_DETECTOR_ZDR', false),
+
 
 
 ```
