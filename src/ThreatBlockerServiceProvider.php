@@ -3,6 +3,7 @@
 namespace Keepsuit\ThreatBlocker;
 
 use Illuminate\Foundation\Application;
+use Keepsuit\Spyglass\Spyglass;
 use Keepsuit\ThreatBlocker\Checks\AbuseIpList;
 use Keepsuit\ThreatBlocker\Checks\AiSpamClassifier;
 use Keepsuit\ThreatBlocker\Checks\EmailReputation;
@@ -14,6 +15,7 @@ use Keepsuit\ThreatBlocker\Contracts\ThreatResponder;
 use Keepsuit\ThreatBlocker\Detectors\AbuseIpDetector;
 use Keepsuit\ThreatBlocker\Detectors\AiSpamDetector;
 use Keepsuit\ThreatBlocker\Detectors\EmailReputationDetector;
+use Keepsuit\ThreatBlocker\Spyglass\ThreatsModule;
 use Keepsuit\ThreatBlocker\Support\NativeDnsResolver;
 use Keepsuit\ThreatBlocker\Support\RemoteListCache;
 use Spatie\LaravelPackageTools\Package;
@@ -30,6 +32,13 @@ class ThreatBlockerServiceProvider extends PackageServiceProvider
             ->hasCommands(
                 UpdateSourcesCommand::class,
             );
+    }
+
+    public function packageRegistered(): void
+    {
+        if (class_exists(Spyglass::class)) {
+            Spyglass::module(ThreatsModule::class, ['retention' => ['entries' => 7], 'truncate_ip' => false]);
+        }
     }
 
     public function packageBooted(): void
