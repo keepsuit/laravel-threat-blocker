@@ -22,7 +22,7 @@ use Keepsuit\ThreatBlocker\ThreatBlocker;
 
 /**
  * Requests checked and blocked by the threat blocker middleware, in the Spyglass shared tables: one entry per block
- * in `spyglass_entries` (detector id in `level`, client IP in `source_id`, detector context in `body`) and hourly
+ * in `spyglass_entries` (detector id in `tag`, client IP in `source_id`, detector context in `body`) and hourly
  * counters of checked requests in `spyglass_groups`, a total row and one per detector.
  *
  * @experimental
@@ -49,11 +49,11 @@ class ThreatsModule extends Module
             foreach ([null, ...array_map(self::detectorId(...), $event->detectors)] as $detector) {
                 Spyglass::upsert(self::GROUPS, [
                     'kind' => self::CHECKS,
-                    'signature' => sha1($hour.'|'.($detector ?? '*')),
+                    'fingerprint' => sha1($hour.'|'.($detector ?? '*')),
                     'source_type' => '',
                     'source_hash' => '',
                 ], values: [
-                    'class' => $detector,
+                    'tag' => $detector,
                     'first_seen_at' => $hour,
                 ], increment: ['count' => 1], max: ['last_seen_at' => $now->format('Y-m-d H:i:s.v')]);
             }
@@ -68,8 +68,8 @@ class ThreatsModule extends Module
 
             Spyglass::insert(self::ENTRIES, [
                 'kind' => self::name(),
-                'signature' => sha1($detector.'|'.$message),
-                'level' => self::detectorId($detector),
+                'fingerprint' => sha1($detector.'|'.$message),
+                'tag' => self::detectorId($detector),
                 'recorded_at' => Date::now('UTC')->format('Y-m-d H:i:s.v'),
                 'message' => $message,
                 'body' => $event->exception->context === [] ? null : json_encode($event->exception->context, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR),
@@ -130,7 +130,7 @@ class ThreatsModule extends Module
             ], self::top('source', 'source'), width: 'half'),
             Widget::table('latest', 'Latest blocks', [
                 Widget::field('recorded_at', 'Blocked at', 'datetime'),
-                Widget::field('level', 'Detector', 'tag'),
+                Widget::field('tag', 'Detector', 'tag'),
                 Widget::field('message', 'Message'),
                 Widget::field('source', 'Route', 'code'),
                 Widget::field('source_id', 'IP', 'code'),
@@ -220,7 +220,7 @@ class ThreatsModule extends Module
             $blocked[$hour] = ($blocked[$hour] ?? 0) + 1;
         }
 
-        $checked = self::counters($from)->whereNull('class')
+        $checked = self::counters($from)->whereNull('tag')
             ->pluck('count', 'first_seen_at')
             ->mapWithKeys(fn ($count, $hour) => [substr((string) $hour, 0, 19) => (int) $count]);
 
@@ -248,9 +248,9 @@ class ThreatsModule extends Module
     protected static function detectors(string $from, Collection $checks): array
     {
         $blocked = self::entries()->where('recorded_at', '>=', $from)
-            ->selectRaw('level, count(*) as count')
-            ->groupBy('level')
-            ->pluck('count', 'level');
+            ->selectRaw('tag, count(*) as count')
+            ->groupBy('tag')
+            ->pluck('count', 'tag');
 
         $ids = $checks->keys()->merge($blocked->keys())->reject(fn ($id) => $id === '')->unique()->sort()->values();
 
@@ -270,8 +270,8 @@ class ThreatsModule extends Module
     protected static function checks(string $from): Collection
     {
         return self::counters($from)
-            ->selectRaw("coalesce(class, '') as detector, sum(count) as total")
-            ->groupBy('class')
+            ->selectRaw("coalesce(tag, '') as detector, sum(count) as total")
+            ->groupBy('tag')
             ->pluck('total', 'detector')
             ->map(fn ($total) => (int) $total);
     }
@@ -283,8 +283,8 @@ class ThreatsModule extends Module
     {
         return self::entries()
             ->when($since, fn (Builder $query, CarbonInterface $since) => $query->where('recorded_at', '>=', self::utc($since)))
-            ->selectRaw('level as detector, message, count(*) as count, max(recorded_at) as last_blocked_at')
-            ->groupBy('signature', 'level', 'message')
+            ->selectRaw('tag as detector, message, count(*) as count, max(recorded_at) as last_blocked_at')
+            ->groupBy('fingerprint', 'tag', 'message')
             ->orderByDesc('count')
             ->limit($limit)
             ->get()
@@ -312,11 +312,11 @@ class ThreatsModule extends Module
     }
 
     /**
-     * `level` holds 16 characters: the counters use the same id so that both sides of a rate match.
+     * `tag` holds 64 characters in the entries: the counters use the same id so that both sides of a rate match.
      */
     protected static function detectorId(string $id): string
     {
-        return Str::limit($id, 16, '');
+        return Str::limit($id, 64, '');
     }
 
     protected static function rate(int $blocked, int $checked): ?string

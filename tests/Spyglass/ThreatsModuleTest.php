@@ -44,9 +44,9 @@ it('registers itself when Spyglass is installed', function () {
 it('records blocked requests and hourly counters of checked requests', function () {
     sendRequests();
 
-    expect(DB::table('spyglass_entries')->where('kind', 'threats')->get(['level', 'message', 'source', 'source_id'])->map(fn ($row) => (array) $row)->all())
-        ->toBe([['level' => 'abuse-ip', 'message' => 'AbuseIP database match detected.', 'source' => 'POST /test', 'source_id' => '1.0.170.118']])
-        ->and(DB::table('spyglass_groups')->where('kind', 'threats:checks')->orderBy('class')->pluck('count', 'class')->all())
+    expect(DB::table('spyglass_entries')->where('kind', 'threats')->get(['tag', 'message', 'source', 'source_id'])->map(fn ($row) => (array) $row)->all())
+        ->toBe([['tag' => 'abuse-ip', 'message' => 'AbuseIP database match detected.', 'source' => 'POST /test', 'source_id' => '1.0.170.118']])
+        ->and(DB::table('spyglass_groups')->where('kind', 'threats:checks')->orderBy('tag')->pluck('count', 'tag')->all())
         ->toBe(['' => 2, 'abuse-ip' => 2, 'bot-signature' => 2, 'form-honeypot' => 2]);
 });
 
