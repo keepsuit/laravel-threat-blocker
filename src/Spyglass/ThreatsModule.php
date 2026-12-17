@@ -154,6 +154,7 @@ class ThreatsModule extends Module
                 Widget::field('body', 'Detector context', 'json'),
                 Widget::field('scope', 'Scope'),
             ]),
+            // Configuration, not data: the filters cannot narrow it, they only drop the "Not filtered by" note.
             Widget::details('setup', 'Setup', [
                 Widget::field('enabled', 'Enabled', 'boolean'),
                 Widget::field('responder', 'Responder', 'code'),
@@ -162,7 +163,7 @@ class ThreatsModule extends Module
                 'enabled' => app(ThreatBlocker::class)->enabled(),
                 'responder' => app(ThreatResponder::class)::class,
                 'detectors' => implode(', ', array_map(fn (Detector $detector) => $detector->id(), app(ThreatBlocker::class)->allDetectors())) ?: null,
-            ]),
+            ], filters: $entryFilters),
         ], [
             Widget::filter('range', 'Range', $range, ['24h' => 'Last 24 hours', '7d' => 'Last 7 days']),
             Widget::filter('detector', 'Detector', $detector, self::detectorOptions($detector)),
