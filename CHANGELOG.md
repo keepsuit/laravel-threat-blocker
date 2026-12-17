@@ -2,6 +2,39 @@
 
 All notable changes to `laravel-threat-blocker` will be documented in this file.
 
+## 1.4.0 - 2026-12-17
+
+When [Spyglass](https://github.com/keepsuit/laravel-spyglass) 1.0 is installed, the package adds a `threats` module to its dashboard. See [Spyglass](https://github.com/keepsuit/laravel-threat-blocker#spyglass).
+
+- A page with blocked requests and block rate, checked and blocked requests per hour, a table per detector, the reasons, the top IPs and routes, the latest blocks with the detector context, and the setup.
+- Filters by range (last 24 hours or 7 days), detector and scope.
+- A metric on the Spyglass overview, a section in `spyglass:status` and pruning by `spyglass:prune`.
+- It writes only to the Spyglass shared tables, so there is nothing to migrate: one entry per block, and hourly counters of the checked requests.
+
+The module is enabled automatically. It is configured in its entry of `spyglass.modules`:
+
+```php
+\Keepsuit\ThreatBlocker\Spyglass\ThreatsModule::class => [
+    'enabled' => true,
+    'retention' => ['entries' => 7],
+    // Store the client network (/24 for IPv4, /48 for IPv6) instead of the full IP.
+    'truncate_ip' => false,
+    // Also keep the counters per scope, next to the totals. Adds a row per active scope.
+    'counters_by_scope' => false,
+],
+```
+The checked requests and the block rate follow the scope filter only with `counters_by_scope`. The scope is resolved when `ProtectAgainstThreats` runs, so the Context keys it reads must be set by an earlier middleware.
+
+The Spyglass custom module API is experimental, so this release supports Spyglass 1.0 only (`conflict` on `<1.0 || >=1.1`). An application on Spyglass 0.x must upgrade Spyglass before updating.
+
+No configuration changes and no breaking changes for applications without Spyglass.
+
+### What's Changed
+
+* feat: Spyglass threats module by @cappuc in https://github.com/keepsuit/laravel-threat-blocker/pull/29
+
+**Full Changelog**: https://github.com/keepsuit/laravel-threat-blocker/compare/1.3.0...1.4.0
+
 ## 1.3.0 - 2026-12-08
 
 The middleware now dispatches `ThreatCheckingEvent` before running the detectors, with the `request` and the ids of the detectors that inspect it. Together with `ThreatDetectedEvent` it gives the number of checked and blocked requests per detector, e.g. for a block rate.
@@ -114,8 +147,8 @@ After upgrading, run `php artisan threat-blocker:update` on deploy: the cached l
 
 ### What's Changed
 
-* Bump actions/checkout from 6 to 7 by @dependabot[bot] in https://github.com/keepsuit/laravel-threat-blocker/pull/7
-* Bump dependabot/fetch-metadata from 2.5.0 to 3.1.0 by @dependabot[bot] in https://github.com/keepsuit/laravel-threat-blocker/pull/6
+* Bump actions/checkout from 6 to 7 by @dependabot\[bot\] in https://github.com/keepsuit/laravel-threat-blocker/pull/7
+* Bump dependabot/fetch-metadata from 2.5.0 to 3.1.0 by @dependabot\[bot\] in https://github.com/keepsuit/laravel-threat-blocker/pull/6
 * Enforce configurable strict honeypot requirements by @cappuc in https://github.com/keepsuit/laravel-threat-blocker/pull/9
 
 **Full Changelog**: https://github.com/keepsuit/laravel-threat-blocker/compare/0.1.2...0.1.3
@@ -124,8 +157,8 @@ After upgrading, run `php artisan threat-blocker:update` on deploy: the cached l
 
 ### What's Changed
 
-* Bump dependabot/fetch-metadata from 2.4.0 to 2.5.0 by @dependabot[bot] in https://github.com/keepsuit/laravel-threat-blocker/pull/2
-* Bump ramsey/composer-install from 3 to 4 by @dependabot[bot] in https://github.com/keepsuit/laravel-threat-blocker/pull/3
+* Bump dependabot/fetch-metadata from 2.4.0 to 2.5.0 by @dependabot\[bot\] in https://github.com/keepsuit/laravel-threat-blocker/pull/2
+* Bump ramsey/composer-install from 3 to 4 by @dependabot\[bot\] in https://github.com/keepsuit/laravel-threat-blocker/pull/3
 * support laravel 13 by @cappuc in https://github.com/keepsuit/laravel-threat-blocker/pull/4
 
 ### New Contributors
@@ -141,11 +174,11 @@ After upgrading, run `php artisan threat-blocker:update` on deploy: the cached l
 * Improved abuseip source update performance
 * changed default source to 60days
 * auto update source if too old
-* Bump actions/checkout from 5 to 6 by @dependabot[bot] in https://github.com/keepsuit/laravel-threat-blocker/pull/1
+* Bump actions/checkout from 5 to 6 by @dependabot\[bot\] in https://github.com/keepsuit/laravel-threat-blocker/pull/1
 
 ### New Contributors
 
-* @dependabot[bot] made their first contribution in https://github.com/keepsuit/laravel-threat-blocker/pull/1
+* @dependabot\[bot\] made their first contribution in https://github.com/keepsuit/laravel-threat-blocker/pull/1
 
 **Full Changelog**: https://github.com/keepsuit/laravel-threat-blocker/compare/0.1.0...0.1.1
 
