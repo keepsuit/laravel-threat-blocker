@@ -3,6 +3,9 @@ name: live-tests
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   live:
     runs-on: ubuntu-latest
