@@ -1,9 +1,11 @@
 <?php
 
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
+use Keepsuit\Spyglass\Facades\Spyglass;
 use Keepsuit\Spyglass\SpyglassServiceProvider;
 use Keepsuit\ThreatBlocker\Contracts\StorageDriver;
 use Keepsuit\ThreatBlocker\Detectors\AbuseIpDetector;
@@ -38,7 +40,7 @@ function sendRequests(): void
 }
 
 it('registers itself when Spyglass is installed', function () {
-    expect(config('spyglass.modules.'.ThreatsModule::class))->toBe(['enabled' => true, 'retention' => ['entries' => 7], 'truncate_ip' => false]);
+    expect(config('spyglass.modules.'.ThreatsModule::class))->toBe(['enabled' => true, 'retention' => ['entries' => 7], 'truncate_ip' => false, 'counters_by_scope' => false]);
 });
 
 it('records blocked requests and hourly counters of checked requests', function () {
@@ -46,9 +48,28 @@ it('records blocked requests and hourly counters of checked requests', function 
 
     expect(DB::table('spyglass_entries')->where('kind', 'threats')->get(['tag', 'message', 'source', 'source_id'])->map(fn ($row) => (array) $row)->all())
         ->toBe([['tag' => 'abuse-ip', 'message' => 'AbuseIP database match detected.', 'source' => 'POST /test', 'source_id' => '1.0.170.118']])
-        ->and(DB::table('spyglass_groups')->where('kind', 'threats:checks')->orderBy('tag')->pluck('count', 'tag')->all())
-        ->toBe(['' => 2, 'abuse-ip' => 2, 'bot-signature' => 2, 'form-honeypot' => 2]);
+        ->and(DB::table('spyglass_buckets')->where('kind', 'threats:checks')->orderBy('tag')->get(['bucket', 'scope', 'tag', 'count'])->map(fn ($row) => (array) $row)->all())
+        ->toBe([
+            ['bucket' => '2025-01-01 10:00:00', 'scope' => '', 'tag' => '', 'count' => 2],
+            ['bucket' => '2025-01-01 10:00:00', 'scope' => '', 'tag' => 'abuse-ip', 'count' => 2],
+            ['bucket' => '2025-01-01 10:00:00', 'scope' => '', 'tag' => 'bot-signature', 'count' => 2],
+            ['bucket' => '2025-01-01 10:00:00', 'scope' => '', 'tag' => 'form-honeypot', 'count' => 2],
+        ]);
 });
+
+it('keeps the counters per scope only when configured', function (bool $byScope, int $rows) {
+    config(['spyglass.context' => ['tenant'], 'spyglass.modules.'.ThreatsModule::class.'.counters_by_scope' => $byScope]);
+    Spyglass::resolveScopeUsing(fn (array $context) => $context['tenant'] ?? null);
+    Context::add('tenant', 'acme');
+
+    sendRequests();
+
+    expect(DB::table('spyglass_buckets')->where('kind', 'threats:checks')->where('scope', 'acme')->count())->toBe($rows)
+        ->and(DB::table('spyglass_buckets')->where('kind', 'threats:checks')->where('scope', '')->where('tag', '')->value('count'))->toBe(2);
+})->with([
+    'off' => [false, 0],
+    'on' => [true, 4],
+]);
 
 it('truncates the IP when configured', function () {
     config(['spyglass.modules.'.ThreatsModule::class.'.truncate_ip' => true]);
@@ -69,10 +90,42 @@ it('serves its page with blocked and checked requests', function () {
 
     $widgets = collect($this->getJson('/spyglass/api/threats')->assertOk()->json('widgets'))->keyBy('key');
 
-    expect($widgets['blocked_24h'])->toMatchArray(['value' => 1, 'detail' => ['label' => 'Checked', 'value' => 2]])
-        ->and($widgets['rate_7d']['value'])->toBe('50%')
+    expect($widgets['blocked'])->toMatchArray(['value' => 1, 'detail' => ['label' => 'Checked', 'value' => 2]])
+        ->and($widgets['rate']['value'])->toBe('50%')
         ->and(collect($widgets['requests']['points'])->last())->toMatchArray(['allowed' => 1, 'blocked' => 1])
         ->and($widgets['detectors']['rows'][0])->toBe(['detector' => 'abuse-ip', 'checked' => 2, 'blocked' => 1, 'rate' => '50%']);
+});
+
+it('filters its page by range, detector and scope', function () {
+    config(['spyglass.context' => ['tenant'], 'spyglass.modules.'.ThreatsModule::class.'.counters_by_scope' => true]);
+    Spyglass::resolveScopeUsing(fn (array $context) => $context['tenant'] ?? null);
+    Context::add('tenant', 'acme');
+    sendRequests();
+    Context::forget('tenant');
+    withServerVariables(['REMOTE_ADDR' => '10.0.0.2'])->post('/test')->assertSee('ok');
+
+    $widgets = fn (string $query) => collect($this->getJson('/spyglass/api/threats?'.$query)->assertOk()->json('widgets'))->keyBy('key');
+
+    expect($widgets('range=7d')['blocked'])->toMatchArray(['value' => 1, 'detail' => ['label' => 'Checked', 'value' => 3]])
+        ->and($widgets('scope=acme')['blocked'])->toMatchArray(['value' => 1, 'detail' => ['label' => 'Checked', 'value' => 2]])
+        ->and($widgets('scope=other')['latest']['rows'])->toBe([])
+        ->and($widgets('detector=bot-signature')['blocked'])->toMatchArray(['value' => 0, 'detail' => ['label' => 'Checked', 'value' => 3]])
+        ->and($widgets('detector=bot-signature')['detectors']['rows'])->toHaveCount(1)
+        ->and(collect($this->getJson('/spyglass/api/threats')->json('filters'))->pluck('key')->all())->toBe(['range', 'detector', 'scope']);
+
+    $this->getJson('/spyglass/api/threats?range=1y')->assertUnprocessable();
+});
+
+it('ignores the scope where checked requests are counted, without counters per scope', function () {
+    config(['spyglass.context' => ['tenant']]);
+    Spyglass::resolveScopeUsing(fn (array $context) => $context['tenant'] ?? null);
+    Context::add('tenant', 'acme');
+    sendRequests();
+
+    $widgets = collect($this->getJson('/spyglass/api/threats?scope=other')->assertOk()->json('widgets'))->keyBy('key');
+
+    expect($widgets['blocked'])->toMatchArray(['value' => 1, 'filters' => ['range', 'detector']])
+        ->and($widgets['latest'])->toMatchArray(['rows' => [], 'filters' => ['range', 'detector', 'scope']]);
 });
 
 it('appears in the overview and in spyglass:status', function () {
@@ -97,5 +150,5 @@ it('is pruned with its retention', function () {
     $this->artisan('spyglass:prune')->assertSuccessful();
 
     expect(DB::table('spyglass_entries')->where('kind', 'threats')->count())->toBe(0)
-        ->and(DB::table('spyglass_groups')->where('kind', 'threats:checks')->count())->toBe(0);
+        ->and(DB::table('spyglass_buckets')->where('kind', 'threats:checks')->count())->toBe(0);
 });

@@ -37,7 +37,7 @@ class ThreatBlockerServiceProvider extends PackageServiceProvider
     public function packageRegistered(): void
     {
         if (class_exists(Spyglass::class)) {
-            Spyglass::module(ThreatsModule::class, ['retention' => ['entries' => 7], 'truncate_ip' => false]);
+            Spyglass::module(ThreatsModule::class, ['retention' => ['entries' => 7], 'truncate_ip' => false, 'counters_by_scope' => false]);
         }
     }
 

@@ -474,6 +474,10 @@ dashboard: blocked and checked requests with the block rate per detector, the re
 latest blocks, a metric on the overview and a section in `spyglass:status`. It uses the Spyglass tables, so there is
 nothing to migrate.
 
+The page can be filtered by range (last 24 hours or 7 days), detector and scope. The checked requests, and so the block
+rate, follow the scope filter only with `counters_by_scope`. The scope is resolved when `ProtectAgainstThreats` runs:
+the Context keys it reads must be set by then, by a middleware that runs earlier.
+
 The module is configured in its entry of `spyglass.modules`:
 
 ```php
@@ -484,6 +488,8 @@ The module is configured in its entry of `spyglass.modules`:
         'retention' => ['entries' => 7],
         // Store the client network (/24 for IPv4, /48 for IPv6) instead of the full IP.
         'truncate_ip' => false,
+        // Also keep the counters per scope, next to the totals. Adds a row per active scope.
+        'counters_by_scope' => false,
     ],
 ],
 ```

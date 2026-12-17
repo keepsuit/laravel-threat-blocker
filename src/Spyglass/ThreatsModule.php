@@ -4,12 +4,14 @@ namespace Keepsuit\ThreatBlocker\Spyglass;
 
 use Carbon\CarbonInterface;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Keepsuit\Spyglass\Dashboard\Widget;
 use Keepsuit\Spyglass\Facades\Spyglass;
 use Keepsuit\Spyglass\Modules\Module;
@@ -23,7 +25,8 @@ use Keepsuit\ThreatBlocker\ThreatBlocker;
 /**
  * Requests checked and blocked by the threat blocker middleware, in the Spyglass shared tables: one entry per block
  * in `spyglass_entries` (detector id in `tag`, client IP in `source_id`, detector context in `body`) and hourly
- * counters of checked requests in `spyglass_groups`, a total row and one per detector.
+ * counters of checked requests in `spyglass_buckets`, a total row (`tag` `''`) and one per detector, with `scope` `''`
+ * for every scope and, with `counters_by_scope`, the same rows again per scope.
  *
  * @experimental
  */
@@ -31,9 +34,11 @@ class ThreatsModule extends Module
 {
     protected const string ENTRIES = 'spyglass_entries';
 
-    protected const string GROUPS = 'spyglass_groups';
+    protected const string BUCKETS = 'spyglass_buckets';
 
     protected const string CHECKS = 'threats:checks';
+
+    protected const array RANGES = ['24h' => 24, '7d' => 168];
 
     public static function name(): string
     {
@@ -43,19 +48,20 @@ class ThreatsModule extends Module
     public function boot(): void
     {
         Event::listen(ThreatCheckingEvent::class, function (ThreatCheckingEvent $event) {
-            $now = Date::now('UTC');
-            $hour = $now->copy()->startOfHour()->format('Y-m-d H:i:s.v');
+            $hour = Spyglass::utc(Date::now('UTC')->startOfHour());
+            $scope = self::config('counters_by_scope') ? Spyglass::captureContext()['scope'] : null;
 
-            foreach ([null, ...array_map(self::detectorId(...), $event->detectors)] as $detector) {
-                Spyglass::upsert(self::GROUPS, [
-                    'kind' => self::CHECKS,
-                    'fingerprint' => sha1($hour.'|'.($detector ?? '*')),
-                    'source_type' => '',
-                    'source_hash' => '',
-                ], values: [
-                    'tag' => $detector,
-                    'first_seen_at' => $hour,
-                ], increment: ['count' => 1], max: ['last_seen_at' => $now->format('Y-m-d H:i:s.v')]);
+            foreach (['', ...array_map(self::detectorId(...), $event->detectors)] as $detector) {
+                // The unscoped row is the total of every scope, so unfiltered reads never sum scoped rows.
+                foreach ($scope === null ? [''] : ['', $scope] as $rowScope) {
+                    Spyglass::upsert(self::BUCKETS, [
+                        'kind' => self::CHECKS,
+                        'bucket' => $hour,
+                        'scope' => $rowScope,
+                        'tag' => $detector,
+                        'subject' => '',
+                    ], increment: ['count' => 1]);
+                }
             }
         });
 
@@ -70,7 +76,7 @@ class ThreatsModule extends Module
                 'kind' => self::name(),
                 'fingerprint' => sha1($detector.'|'.$message),
                 'tag' => self::detectorId($detector),
-                'recorded_at' => Date::now('UTC')->format('Y-m-d H:i:s.v'),
+                'recorded_at' => Spyglass::stamp(Date::now()),
                 'message' => $message,
                 'body' => $event->exception->context === [] ? null : json_encode($event->exception->context, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR),
                 'source_type' => 'request',
@@ -90,51 +96,61 @@ class ThreatsModule extends Module
     /**
      * @return array<string, mixed>
      */
-    public function index(): array
+    public function index(Request $request): array
     {
-        $day = self::from(Date::now()->subDay());
-        $week = self::from(Date::now()->subDays(7));
-        $latest = self::entries()->orderByDesc('id')->simplePaginate(25);
-        $blocked24h = self::entries()->where('recorded_at', '>=', $day)->count();
-        $blocked7d = self::entries()->where('recorded_at', '>=', $week)->count();
-        $checks24h = self::checks($day)->get('', 0);
-        $checks7d = self::checks($week);
+        $filters = array_filter($request->validate([
+            'range' => ['sometimes', 'nullable', 'string', Rule::in(array_keys(self::RANGES))],
+            'detector' => ['sometimes', 'nullable', 'string'],
+            'scope' => ['sometimes', 'nullable', 'string'],
+        ]), fn ($value) => $value !== null && $value !== '');
+        $range = $filters['range'] ?? '24h';
+        $from = self::from(self::RANGES[$range]);
+        $detector = $filters['detector'] ?? null;
+        $scope = $filters['scope'] ?? null;
+
+        // Counters are kept per scope only when configured: otherwise what sets blocks against checks ignores the scope.
+        $countScope = self::config('counters_by_scope') ? $scope : null;
+        $countFilters = ['range', 'detector', ...(self::config('counters_by_scope') ? ['scope'] : [])];
+        $entryFilters = ['range', 'detector', 'scope'];
+
+        $checks = self::checks($from, $countScope);
+        $checked = $detector === null ? $checks->get('', 0) : $checks->get($detector, 0);
+        $blocked = self::entries($detector, $countScope)->where('recorded_at', '>=', Spyglass::stamp($from))->count();
+        $latest = self::entries($detector, $scope)->where('recorded_at', '>=', Spyglass::stamp($from))->orderByDesc('id')->simplePaginate(25);
 
         return Widget::page('Threats', [
-            Widget::metric('blocked_24h', 'Blocked in 24h', $blocked24h, detail: ['label' => 'Checked', 'value' => $checks24h]),
-            Widget::metric('rate_24h', 'Block rate in 24h', self::rate($blocked24h, $checks24h)),
-            Widget::metric('blocked_7d', 'Blocked in 7d', $blocked7d, detail: ['label' => 'Checked', 'value' => $checks7d->get('', 0)]),
-            Widget::metric('rate_7d', 'Block rate in 7d', self::rate($blocked7d, $checks7d->get('', 0))),
-            self::chart($day),
-            Widget::table('detectors', 'Detectors in 7d', [
+            Widget::metric('blocked', 'Blocked requests', $blocked, $countFilters, detail: ['label' => 'Checked', 'value' => $checked]),
+            Widget::metric('rate', 'Block rate', self::rate($blocked, $checked), $countFilters),
+            self::chart($from, $detector, $countScope, $countFilters),
+            Widget::table('detectors', 'Detectors', [
                 Widget::field('detector', 'Detector', 'tag'),
                 Widget::field('checked', 'Checked', 'number'),
                 Widget::field('blocked', 'Blocked', 'number'),
                 Widget::field('rate', 'Block rate'),
-            ], self::detectors($week, $checks7d), empty: 'No checked requests.', note: 'Checked counts the requests a detector applies to: after a block, the detectors after it do not run.'),
+            ], self::detectors($from, $checks, $detector, $countScope), filters: $countFilters, empty: 'No checked requests.', note: 'Checked counts the requests a detector applies to: after a block, the detectors after it do not run.'),
             Widget::table('reasons', 'Reasons', [
                 Widget::field('detector', 'Detector', 'tag'),
                 Widget::field('message', 'Message'),
                 Widget::field('count', 'Blocked', 'number'),
                 Widget::field('last_blocked_at', 'Last blocked', 'datetime'),
-            ], self::reasons(), empty: 'No blocked requests.'),
+            ], self::reasons($from, $detector, $scope), filters: $entryFilters, empty: 'No blocked requests.'),
             Widget::table('ips', 'Top IPs', [
                 Widget::field('ip', 'IP', 'code'),
                 Widget::field('count', 'Blocked', 'number'),
                 Widget::field('last_blocked_at', 'Last blocked', 'datetime'),
-            ], self::top('source_id', 'ip'), width: 'half'),
+            ], self::top('source_id', 'ip', $from, $detector, $scope), filters: $entryFilters, width: 'half'),
             Widget::table('sources', 'Top routes', [
                 Widget::field('source', 'Route', 'code'),
                 Widget::field('count', 'Blocked', 'number'),
                 Widget::field('last_blocked_at', 'Last blocked', 'datetime'),
-            ], self::top('source', 'source'), width: 'half'),
+            ], self::top('source', 'source', $from, $detector, $scope), filters: $entryFilters, width: 'half'),
             Widget::table('latest', 'Latest blocks', [
                 Widget::field('recorded_at', 'Blocked at', 'datetime'),
                 Widget::field('tag', 'Detector', 'tag'),
                 Widget::field('message', 'Message'),
                 Widget::field('source', 'Route', 'code'),
                 Widget::field('source_id', 'IP', 'code'),
-            ], array_map(fn (object $row) => (array) $row, $latest->items()), $latest, expand: [
+            ], array_map(fn (object $row) => (array) $row, $latest->items()), $latest, filters: $entryFilters, expand: [
                 Widget::field('body', 'Detector context', 'json'),
                 Widget::field('scope', 'Scope'),
             ]),
@@ -147,18 +163,22 @@ class ThreatsModule extends Module
                 'responder' => app(ThreatResponder::class)::class,
                 'detectors' => implode(', ', array_map(fn (Detector $detector) => $detector->id(), app(ThreatBlocker::class)->allDetectors())) ?: null,
             ]),
+        ], [
+            Widget::filter('range', 'Range', $range, ['24h' => 'Last 24 hours', '7d' => 'Last 7 days']),
+            Widget::filter('detector', 'Detector', $detector, self::detectorOptions($detector)),
+            Widget::filter('scope', 'Scope', $scope, suggestions: self::scopes()),
         ]);
     }
 
     public function overview(): array
     {
-        $day = self::from(Date::now()->subDay());
+        $day = self::from(24);
 
         return ['metrics' => [
             Widget::metric(
                 'blocked_24h',
                 'Blocked requests (24h)',
-                self::entries()->where('recorded_at', '>=', $day)->count(),
+                self::entries()->where('recorded_at', '>=', Spyglass::stamp($day))->count(),
                 link: self::name(),
                 detail: ['label' => 'Checked', 'value' => self::checks($day)->get('', 0)],
             ),
@@ -167,8 +187,8 @@ class ThreatsModule extends Module
 
     public function status(CarbonInterface $since): ?Summary
     {
-        $count = self::entries()->where('recorded_at', '>=', self::utc($since))->count();
-        $reasons = self::reasons($since, Summary::LISTED + 1);
+        $count = self::entries()->where('recorded_at', '>=', Spyglass::stamp($since))->count();
+        $reasons = self::reasons($since, limit: Summary::LISTED + 1);
 
         return new Summary(
             "{$count} blocked requests",
@@ -185,7 +205,7 @@ class ThreatsModule extends Module
     {
         return [
             self::ENTRIES => ['column' => 'recorded_at', 'retention' => 'entries', 'kind' => self::name()],
-            self::GROUPS => ['column' => 'last_seen_at', 'retention' => 'entries', 'kind' => self::CHECKS],
+            self::BUCKETS => ['column' => 'bucket', 'retention' => 'entries', 'kind' => self::CHECKS],
         ];
     }
 
@@ -208,25 +228,26 @@ class ThreatsModule extends Module
     /**
      * Checked and blocked requests per hour, every hour present.
      *
+     * @param  list<string>  $filters
      * @return array<string, mixed>
      */
-    protected static function chart(string $from): array
+    protected static function chart(CarbonInterface $from, ?string $detector, ?string $scope, array $filters): array
     {
         $blocked = [];
 
         // ponytail: hours counted in PHP over the rows of the window, SQL grouping per driver if volume grows.
-        foreach (self::entries()->where('recorded_at', '>=', $from)->pluck('recorded_at') as $recordedAt) {
+        foreach (self::entries($detector, $scope)->where('recorded_at', '>=', Spyglass::stamp($from))->pluck('recorded_at') as $recordedAt) {
             $hour = substr((string) $recordedAt, 0, 13).':00:00';
             $blocked[$hour] = ($blocked[$hour] ?? 0) + 1;
         }
 
-        $checked = self::counters($from)->whereNull('tag')
-            ->pluck('count', 'first_seen_at')
+        $checked = self::counters($from, $scope)->where('tag', $detector ?? '')
+            ->pluck('count', 'bucket')
             ->mapWithKeys(fn ($count, $hour) => [substr((string) $hour, 0, 19) => (int) $count]);
 
         $points = [];
 
-        for ($hour = Date::parse($from, 'UTC'); $hour <= Date::now('UTC'); $hour->addHour()) {
+        for ($hour = $from->copy(); $hour <= Date::now('UTC'); $hour = $hour->addHour()) {
             $key = $hour->format('Y-m-d H:00:00');
             $points[] = [
                 '_hour' => $key,
@@ -238,21 +259,23 @@ class ThreatsModule extends Module
         return Widget::series('requests', 'Checked requests per hour', '_hour', [
             ['key' => 'allowed', 'label' => 'Allowed'],
             ['key' => 'blocked', 'label' => 'Blocked', 'tone' => 'error'],
-        ], $points, style: 'bars', step: 3600);
+        ], $points, $filters, style: 'bars', step: 3600);
     }
 
     /**
      * @param  Collection<string, int>  $checks
      * @return array<int, array<string, mixed>>
      */
-    protected static function detectors(string $from, Collection $checks): array
+    protected static function detectors(CarbonInterface $from, Collection $checks, ?string $detector, ?string $scope): array
     {
-        $blocked = self::entries()->where('recorded_at', '>=', $from)
+        $blocked = self::entries($detector, $scope)->where('recorded_at', '>=', Spyglass::stamp($from))
             ->selectRaw('tag, count(*) as count')
             ->groupBy('tag')
             ->pluck('count', 'tag');
 
-        $ids = $checks->keys()->merge($blocked->keys())->reject(fn ($id) => $id === '')->unique()->sort()->values();
+        $ids = $checks->keys()->merge($blocked->keys())
+            ->reject(fn ($id) => $id === '' || ($detector !== null && $id !== $detector))
+            ->unique()->sort()->values();
 
         return $ids->map(fn (string $id) => [
             'detector' => $id,
@@ -267,10 +290,10 @@ class ThreatsModule extends Module
      *
      * @return Collection<string, int>
      */
-    protected static function checks(string $from): Collection
+    protected static function checks(CarbonInterface $from, ?string $scope = null): Collection
     {
-        return self::counters($from)
-            ->selectRaw("coalesce(tag, '') as detector, sum(count) as total")
+        return self::counters($from, $scope)
+            ->selectRaw('tag as detector, sum(count) as total')
             ->groupBy('tag')
             ->pluck('total', 'detector')
             ->map(fn ($total) => (int) $total);
@@ -279,10 +302,10 @@ class ThreatsModule extends Module
     /**
      * @return array<int, array<string, mixed>>
      */
-    protected static function reasons(?CarbonInterface $since = null, int $limit = 20): array
+    protected static function reasons(CarbonInterface $since, ?string $detector = null, ?string $scope = null, int $limit = 20): array
     {
-        return self::entries()
-            ->when($since, fn (Builder $query, CarbonInterface $since) => $query->where('recorded_at', '>=', self::utc($since)))
+        return self::entries($detector, $scope)
+            ->where('recorded_at', '>=', Spyglass::stamp($since))
             ->selectRaw('tag as detector, message, count(*) as count, max(recorded_at) as last_blocked_at')
             ->groupBy('fingerprint', 'tag', 'message')
             ->orderByDesc('count')
@@ -296,9 +319,10 @@ class ThreatsModule extends Module
     /**
      * @return array<int, array<string, mixed>>
      */
-    protected static function top(string $column, string $as): array
+    protected static function top(string $column, string $as, CarbonInterface $from, ?string $detector, ?string $scope): array
     {
-        return self::entries()
+        return self::entries($detector, $scope)
+            ->where('recorded_at', '>=', Spyglass::stamp($from))
             ->whereNotNull($column)
             ->select("{$column} as {$as}")
             ->selectRaw('count(*) as count, max(recorded_at) as last_blocked_at')
@@ -324,28 +348,58 @@ class ThreatsModule extends Module
         return $checked === 0 ? null : round($blocked / $checked * 100, 1).'%';
     }
 
-    protected static function entries(): Builder
+    /**
+     * The detectors seen in the counters, and the one selected, which may not be.
+     *
+     * @return array<string, string>
+     */
+    protected static function detectorOptions(?string $selected): array
     {
-        return DB::connection(Spyglass::connectionName())->table(self::ENTRIES)->where('kind', self::name());
-    }
+        $ids = self::buckets()->where('tag', '!=', '')->distinct()->pluck('tag')
+            ->push($selected)->filter()->unique()->sort()->values()->all();
 
-    protected static function counters(string $from): Builder
-    {
-        return DB::connection(Spyglass::connectionName())->table(self::GROUPS)
-            ->where('kind', self::CHECKS)
-            ->where('first_seen_at', '>=', $from);
+        return array_combine($ids, $ids);
     }
 
     /**
-     * Start of a window, on the hour so that blocks and hourly counters cover the same span.
+     * @return array<string, string>
      */
-    protected static function from(CarbonInterface $date): string
+    protected static function scopes(): array
     {
-        return self::utc($date->copy()->utc()->startOfHour());
+        $scopes = self::entries()->whereNotNull('scope')->distinct()->limit(100)->pluck('scope')
+            ->merge(self::buckets()->where('scope', '!=', '')->distinct()->limit(100)->pluck('scope'))
+            ->unique()->sort()->values()->all();
+
+        return array_combine($scopes, $scopes);
     }
 
-    protected static function utc(CarbonInterface $date): string
+    protected static function entries(?string $detector = null, ?string $scope = null): Builder
     {
-        return $date->copy()->utc()->format('Y-m-d H:i:s.v');
+        return DB::connection(Spyglass::connectionName())->table(self::ENTRIES)
+            ->where('kind', self::name())
+            ->when($detector !== null, fn (Builder $query) => $query->where('tag', $detector))
+            ->when($scope !== null, fn (Builder $query) => $query->where('scope', $scope));
+    }
+
+    protected static function buckets(): Builder
+    {
+        return DB::connection(Spyglass::connectionName())->table(self::BUCKETS)->where('kind', self::CHECKS);
+    }
+
+    /**
+     * Counters since `$from` of one scope, or the totals of every scope.
+     */
+    protected static function counters(CarbonInterface $from, ?string $scope = null): Builder
+    {
+        // `bucket` has no milliseconds: a `.000` bound would leave out the first hour on SQLite.
+        return self::buckets()->where('scope', $scope ?? '')->where('bucket', '>=', Spyglass::utc($from));
+    }
+
+    /**
+     * Start of a window in UTC, on the hour so that blocks and hourly counters cover the same span.
+     */
+    protected static function from(int $hours): CarbonInterface
+    {
+        return Date::now('UTC')->subHours($hours)->startOfHour();
     }
 }
