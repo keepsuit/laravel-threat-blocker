@@ -318,53 +318,57 @@ so restrict it with `only` and keep it last in the detectors list.
 ],
 ```
 
-Models tested on OpenRouter, ordered by lowest provider price as of 2026-12-18 (output tokens are free for all of them except `levanto/sage2`):
+The recommended default is `~typesafe/jev-latest`, which `laravel/ai` already uses for `openrouter` when `model` is `null`.
 
-| Model                                        | Recommended | ZDR | Input price / 1M tokens | Test results / limitations                                                                                                                    |
-|----------------------------------------------|-------------|-----|-------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
-| `~perplexity/pplx-decider-flash-latest:free` | ✅           | ✅   | free                    | Passes the live tests (tested on `perplexity/pplx-decider-flash-v1.3`).                                                                       |
-| `~perplexity/pplx-decider-latest:free`       | ✅           | ✅   | free                    | Passes the live tests (tested on `perplexity/pplx-decider-v1.3`).                                                                             |
-| `respan/span-02`                             | ✅           | ❌   | $0.01                   | Passes the live tests.                                                                                                                        |
-| `~perplexity/pplx-decider-flash-latest`      | ✅           | ✅   | $0.01                   | Passes the live tests (tested on `perplexity/pplx-decider-flash-v1.2`).                                                                       |
-| `~liquid/d1-latest`                          | ✅           | ✅   | $0.02                   | Passes the live tests (tested on `liquid/d1.3`).                                                                                              |
-| `~perplexity/pplx-decider-latest`            | ✅           | ✅   | $0.02                   | Passes the live tests (tested on `perplexity/pplx-decider-v1.2`).                                                                             |
-| `~perplexity/guardian-decider-latest`        | ✅           | ✅   | $0.02                   | Passes the live tests with the widest margins (tested on `perplexity/guardian-1-decider`).                                                    |
-| `~typesafe/jev-latest`                       | ✅           | ✅   | $0.021                  | Passes the live tests and is the fastest (tested on `typesafe/jev-1.16`).                                                                     |
-| `cloudflare/clef-flash`                      | ✅           | ✅   | $0.034                  | Passes the live tests.                                                                                                                        |
-| `baseten/elephant-1`                         | ✅           | ✅   | $0.035                  | Passes the live tests.                                                                                                                        |
-| `baseten/groundhog-1`                        | ✅           | ✅   | $0.035                  | Passes the live tests.                                                                                                                        |
-| `~liquid/d1-ultra-latest`                    | ✅           | ✅   | $0.042                  | Passes the live tests (tested on `liquid/d1.3-ultra`).                                                                                        |
-| `microsoft/microsoft-decision-1`             | ✅           | ✅   | $0.042                  | Passes the live tests.                                                                                                                        |
-| `microsoft/microsoft-decision-1.1`           | ✅           | ✅   | $0.042                  | Passes the live tests.                                                                                                                        |
-| `morph/reflex`                               | ✅           | ✅   | $0.042                  | Passes the live tests.                                                                                                                        |
-| `nace-ai/drex-max-finance`                   | ✅           | ✅   | $0.06                   | Passes the live tests.                                                                                                                        |
-| `nace-ai/drex-max`                           | ✅           | ✅   | $0.06                   | Passes the live tests with the widest margins.                                                                                                |
-| `nace-ai/drex-max-v2`                        | ✅           | ✅   | $0.06                   | Passes the live tests.                                                                                                                        |
-| `heygen/heygen-decision-1-turbo`             | ✅           | ❌   | $0.09                   | Passes the live tests.                                                                                                                        |
-| `~google/gemini-decision-latest`             | ✅           | ✅   | $0.10                   | Passes the live tests, but is the most expensive (tested on `google/gemini-decision-2`).                                                      |
-| `openai/gpt-6-luna-decisions`                | ✅           | ✅   | $0.10                   | Passes the live tests, but is the most expensive.                                                                                             |
-| `baseten/bison-1`                            | ✅           | ✅   | $0.10                   | Passes the live tests, but is the most expensive.                                                                                             |
-| `baseten/mammoth-1`                          | ✅           | ✅   | $0.10                   | Passes the live tests, but is the most expensive.                                                                                             |
-| `jaredpalmer/kev-4b`                         | ❌           | ❌   | $0.042                  | Passes the live tests, but scores close to the `threshold`.                                                                                   |
-| `levanto/sage2`                              | ❌           | ✅   | $0.10                   | Fails `crypto-investment-it` (no answer returned, allowed). Output tokens cost $1 / 1M.                                                       |
-| `baseten/joey-1`                             | ❌           | ✅   | $0.01                   | Fails `generic-marketing` and `ceo-fraud-en` (scored 0.50 and 0.44, allowed).                                                                 |
-| `nvidia/nemotron-3.5-decision-8b:free`       | ❌           | ❌   | free                    | Fails `generic-marketing` and `account-suspended` (scored 0.02 and 0.76, allowed).                                                            |
-| `nvidia/nemotron-3.5-decision-8b`            | ❌           | ✅   | $0.042                  | Fails `generic-marketing`, `account-suspended`, `fake-invoice` and `fake-courier` (scored 0.22, 0.26, 0.65 and 0.80, allowed).                |
-| `antdigital/lingdt-decision-fast-1.0:free`   | ❌           | ❌   | free                    | Fails `generic-marketing`, `ceo-fraud-en`, `fake-courier` and `fake-invoice` (scored 0.20, 0.04, 0.01 and 0.67, allowed), and is 3.2x slower. |
-| `upstage/solar-decide-flash`                 | ❌           | ✅   | $0.05                   | Passes the live tests, but is 2.2x slower.                                                                                                    |
-| `upstage/solar-decide`                       | ❌           | ✅   | $0.05                   | Passes the live tests, but is 3.0x slower.                                                                                                    |
-| `respan/span-01-lite`                        | ❌           | ❌   | free                    | Returns an error: `Respan does not accept choice questions; question 1 is a choice. On Respan, respan/span-01-lite acc...`.                   |
-| `respan/span-01-lite:free`                   | ❌           | ❌   | free                    | Returns an error: `Respan does not accept choice questions; question 1 is a choice. On Respan, respan/span-01-lite acc...`.                   |
-| `respan/span-01`                             | ❌           | ❌   | $0.02                   | Returns an error: `Respan does not accept choice questions; question 1 is a choice. On Respan, respan/span-01 accepts ...`.                   |
-| `scaledown/classify-1`                       | ❌           | ✅   | $0.04                   | Returns an error: `ScaleDown state must be a string, a single image_url or file part, an array of text and at most one ...`.                  |
-| `morph/prism`                                | ❌           | ✅   | $0.042                  | Returns an error: ``Morph Prism reads text only; `state` must be a string. morph/prism accepts text only in `state` and ...``.                |
-| `cloudflare/clairic`                         | ❌           | ✅   | $0.10                   | Returns an error: `cloudflare/clairic is not served on the /api/v1/decisions endpoint. Use the /api/alpha/extractions ...`.                   |
-| `langchain/raven-1:free`                     | ❌           | ❌   | free                    | Returns an error: `HTTP 422: {"detail":"state must be a trajectory: either an OpenAI Chat Completions conversation, ...`.                     |
-| `togethercomputer/tev1-4b-experimental`      | ❌           | ✅   | $0.042                  | Returns an error: `HTTP 404: {"error":{"message":"Model not found","type":"not_found","param":null}}`.                                        |
-| `inception/mercury-decide:free`              | ❌           | ❌   | -                       | Returns an error: `No endpoints found for inception/mercury-decide:free.`                                                                     |
-| `inception/mercury-decide`                   | ❌           | ❌   | -                       | Returns an error: `No endpoints found for inception/mercury-decide.`                                                                          |
-| `nace-ai/drex-v1.5`                          | ❌           | ❌   | -                       | Returns an error: `No endpoints found for nace-ai/drex-v1.5.`                                                                                 |
-| `nace-ai/drex-v2.0`                          | ❌           | ❌   | -                       | Returns an error: `No endpoints found for nace-ai/drex-v2.0.`                                                                                 |
+Models tested on OpenRouter, ordered by lowest provider price as of 2026-12-30 (output tokens are free for all of them except `levanto/sage2`):
+
+| Model                                        | Recommended | ZDR | Input price / 1M tokens | Test results / limitations                                                                                                     |
+|----------------------------------------------|-------------|-----|-------------------------|--------------------------------------------------------------------------------------------------------------------------------|
+| `celeris/celeris-1.1-decision`               | ✅           | ❌   | $0.004                  | Passes the live tests.                                                                                                         |
+| `respan/span-02`                             | ✅           | ❌   | $0.01                   | Passes the live tests.                                                                                                         |
+| `~liquid/d1-latest`                          | ✅           | ✅   | $0.02                   | Passes the live tests (tested on `liquid/d1.3`).                                                                               |
+| `~perplexity/pplx-decider-latest`            | ✅           | ✅   | $0.02                   | Passes the live tests (tested on `perplexity/pplx-decider-v1.2`).                                                              |
+| `~perplexity/guardian-decider-latest`        | ✅           | ✅   | $0.02                   | Passes the live tests with the widest margins (tested on `perplexity/guardian-1-decider`).                                     |
+| `subquadratic/subq-snap-1.3`                 | ✅           | ❌   | $0.02                   | Passes the live tests with the widest margins.                                                                                 |
+| `~typesafe/jev-latest`                       | ✅           | ✅   | $0.021                  | Passes the live tests and is the fastest (tested on `typesafe/jev-1.16`).                                                      |
+| `baseten/elephant-1`                         | ✅           | ✅   | $0.035                  | Passes the live tests.                                                                                                         |
+| `baseten/groundhog-1`                        | ✅           | ✅   | $0.035                  | Passes the live tests.                                                                                                         |
+| `cloudflare/clef-flash`                      | ✅           | ✅   | $0.038                  | Passes the live tests.                                                                                                         |
+| `~liquid/d1-ultra-latest`                    | ✅           | ✅   | $0.042                  | Passes the live tests (tested on `liquid/d1.3-ultra`).                                                                         |
+| `microsoft/microsoft-decision-1`             | ✅           | ✅   | $0.042                  | Passes the live tests.                                                                                                         |
+| `microsoft/microsoft-decision-1.1`           | ✅           | ✅   | $0.042                  | Passes the live tests.                                                                                                         |
+| `morph/reflex`                               | ✅           | ✅   | $0.042                  | Passes the live tests.                                                                                                         |
+| `nace-ai/drex-max-v2`                        | ✅           | ✅   | $0.06                   | Passes the live tests.                                                                                                         |
+| `heygen/heygen-decision-1-turbo`             | ✅           | ❌   | $0.09                   | Passes the live tests.                                                                                                         |
+| `~google/gemini-decision-latest`             | ✅           | ✅   | $0.10                   | Passes the live tests, but is the most expensive (tested on `google/gemini-decision-2`).                                       |
+| `openai/gpt-6-luna-decisions`                | ✅           | ✅   | $0.10                   | Passes the live tests, but is the most expensive.                                                                              |
+| `baseten/mammoth-1`                          | ✅           | ✅   | $0.10                   | Passes the live tests, but is the most expensive.                                                                              |
+| `~perplexity/pplx-decider-flash-latest:free` | ❌           | ✅   | free                    | Passes the live tests, but scores close to the `threshold` (tested on `perplexity/pplx-decider-flash-v1.3`).                   |
+| `jaredpalmer/kev-4b`                         | ❌           | ❌   | $0.042                  | Passes the live tests, but scores close to the `threshold`.                                                                    |
+| `levanto/sage2`                              | ❌           | ✅   | $0.10                   | Fails `crypto-investment-it` (no answer returned, allowed). Output tokens cost $1 / 1M.                                        |
+| `baseten/joey-1`                             | ❌           | ✅   | $0.01                   | Fails `generic-marketing` and `ceo-fraud-en` (scored 0.50 and 0.44, allowed).                                                  |
+| `nvidia/nemotron-3.5-decision-8b`            | ❌           | ✅   | $0.042                  | Fails `generic-marketing`, `account-suspended` and `fake-invoice` (scored 0.22, 0.21 and 0.69, allowed).                       |
+| `antdigital/lingdt-decision-fast-1.0:free`   | ❌           | ❌   | free                    | Fails `account-suspended`, `ceo-fraud-en` and `fake-invoice` (scored 0.64, 0.42 and 0.79, allowed), and is 3.5x slower.        |
+| `upstage/solar-decide-flash`                 | ❌           | ✅   | $0.05                   | Passes the live tests, but is 2.8x slower.                                                                                     |
+| `upstage/solar-decide`                       | ❌           | ✅   | $0.05                   | Passes the live tests, but is 3.9x slower.                                                                                     |
+| `~perplexity/pplx-decider-latest:free`       | ❌           | ✅   | free                    | Sometimes hits the rate limit (request allowed) (tested on `perplexity/pplx-decider-v1.3`).                                    |
+| `baseten/bison-1`                            | ❌           | ✅   | $0.10                   | Hits the rate limit in every run (request allowed).                                                                            |
+| `respan/span-01-lite`                        | ❌           | ❌   | free                    | Returns an error: `Respan does not accept choice questions; question 1 is a choice. On Respan, respan/span-01-lite acc...`.    |
+| `respan/span-01-lite:free`                   | ❌           | ❌   | free                    | Returns an error: `Respan does not accept choice questions; question 1 is a choice. On Respan, respan/span-01-lite acc...`.    |
+| `respan/span-01`                             | ❌           | ❌   | $0.02                   | Returns an error: `Respan does not accept choice questions; question 1 is a choice. On Respan, respan/span-01 accepts ...`.    |
+| `scaledown/classify-1`                       | ❌           | ✅   | $0.04                   | Returns an error: `ScaleDown state must be a string, a single image_url or file part, an array of text and at most one ...`.   |
+| `morph/prism`                                | ❌           | ✅   | $0.042                  | Returns an error: ``Morph Prism reads text only; `state` must be a string. morph/prism accepts text only in `state` and ...``. |
+| `cloudflare/clairic`                         | ❌           | ✅   | $0.10                   | Returns an error: `cloudflare/clairic is not served on the /api/v1/decisions endpoint. Use the /api/alpha/extractions ...`.    |
+| `langchain/raven-1:free`                     | ❌           | ❌   | free                    | Returns an error: `HTTP 422: {"detail":"state must be a trajectory: either an OpenAI Chat Completions conversation, ...`.      |
+| `~perplexity/pplx-decider-flash-latest`      | ❌           | ❌   | -                       | Returns an error: `No endpoints found for perplexity/pplx-decider-flash-v1.3.` Only the `:free` alias works.                   |
+| `nvidia/nemotron-3.5-decision-8b:free`       | ❌           | ❌   | -                       | Returns an error: `This model is unavailable for free. The paid version is available now - use this slug instead: ...`.        |
+| `nace-ai/drex-max-finance`                   | ❌           | ❌   | -                       | Returns an error: `No endpoints found for nace-ai/drex-max-finance.`                                                           |
+| `nace-ai/drex-max`                           | ❌           | ❌   | -                       | Returns an error: `No endpoints found for nace-ai/drex-max.`                                                                   |
+| `nace-ai/drex-v1.5`                          | ❌           | ❌   | -                       | Returns an error: `No endpoints found for nace-ai/drex-v1.5.`                                                                  |
+| `nace-ai/drex-v2.0`                          | ❌           | ❌   | -                       | Returns an error: `No endpoints found for nace-ai/drex-v2.0.`                                                                  |
+| `togethercomputer/tev1-4b-experimental`      | ❌           | ❌   | -                       | Returns an error: `No endpoints found for togethercomputer/tev1-4b-experimental.`                                              |
+| `inception/mercury-decide:free`              | ❌           | ❌   | -                       | Returns an error: `No endpoints found for inception/mercury-decide:free.`                                                      |
+| `inception/mercury-decide`                   | ❌           | ❌   | -                       | Returns an error: `No endpoints found for inception/mercury-decide.`                                                           |
 
 The live tests cover legitimate, spam and phishing submissions in Italian and English;
 validate the selected model with your own form data before production use.
@@ -424,7 +428,7 @@ class ClassifySubmission implements ShouldQueue
     public function handle(): void
     {
         $classifier = new AiSpamClassifier(
-            provider: ['openrouter' => 'perplexity/pplx-decider-flash-v1.3:free', 'typesafe' => null],
+            provider: ['openrouter' => '~typesafe/jev-latest', 'typesafe' => null],
             timeout: 15,
             threshold: 0.8,
         );
